@@ -1,7 +1,7 @@
 import os
 import time
 from astrbot.api.event import AstrMessageEvent
-from astrbot.core.message.components import At
+from astrbot.api.message_components import At
 from ..draw.rank import draw_fishing_ranking
 from ..utils import parse_target_user_id
 

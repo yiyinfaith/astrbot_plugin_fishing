@@ -222,7 +222,7 @@ def format_rarity_display(rarity: int) -> str:
         return '⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐+'
 
 from typing import Optional, Tuple  # noqa: E402
-from astrbot.core.message.components import At  # noqa: E402
+from astrbot.api.message_components import At  # noqa: E402
 
 def sanitize_filename(filename: str) -> str:
     """将字符串转换为安全的文件名，移除或替换特殊字符

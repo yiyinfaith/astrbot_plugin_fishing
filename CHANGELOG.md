@@ -1,5 +1,11 @@
 # 更新记录
 
+## 1.0.3
+
+- 适配 AstrBot v4.30.0：
+  - 将消息组件 `At` 导入统一迁移至 `astrbot.api.message_components`。
+  - 更新 `metadata.yaml`（`astrbot_version: ">=4.30.0,<5"`、`category: entertainment`、显式声明 `views` 管理页面）。
+
 ## 1.0.1
 
 - `钓鱼背包` 一次显示全部物品。OneBot 和 Satori 使用一条合并转发消息。
