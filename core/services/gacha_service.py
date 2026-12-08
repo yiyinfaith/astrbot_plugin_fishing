@@ -12,7 +12,7 @@ from ..repositories.abstract_repository import (
     AbstractItemTemplateRepository,
 )
 from ..domain.models import GachaPool, GachaPoolItem
-from ..utils import UTC8, get_now, get_today
+from ..utils import get_now, get_today, get_tz
 
 
 def _perform_single_weighted_draw(pool: GachaPool) -> GachaPoolItem:
@@ -117,7 +117,7 @@ class GachaService:
         if pool.is_limited_time:
             try:
                 close_time = datetime.fromisoformat((pool.open_until or "").replace("Z", "+00:00"))
-                close_time = close_time.astimezone(UTC8) if close_time.tzinfo else close_time.replace(tzinfo=UTC8)
+                close_time = close_time.astimezone(get_tz()) if close_time.tzinfo else close_time.replace(tzinfo=get_tz())
             except ValueError:
                 return {"success": False, "message": "限时卡池的截止时间配置无效"}
             if get_now() >= close_time:

@@ -686,11 +686,11 @@ class SqliteInventoryRepository(AbstractInventoryRepository):
                     val = row_dict.get(key)
                     if isinstance(val, str) and val.strip():  # 检查非空字符串
                         try:
-                            # 解析时间并添加UTC+8时区信息，与get_now()保持一致
+                            # 解析时间并添加插件时区信息，与get_now()保持一致
                             dt = datetime.fromisoformat(val)
                             if dt.tzinfo is None:
-                                from datetime import timezone, timedelta
-                                dt = dt.replace(tzinfo=timezone(timedelta(hours=8)))
+                                from ..utils import get_tz
+                                dt = dt.replace(tzinfo=get_tz())
                             row_dict[key] = dt
                         except Exception:
                             row_dict[key] = None
@@ -726,11 +726,11 @@ class SqliteInventoryRepository(AbstractInventoryRepository):
                     val = row_dict.get(key)
                     if isinstance(val, str) and val.strip():  # 检查非空字符串
                         try:
-                            # 解析时间并添加UTC+8时区信息，与get_now()保持一致
+                            # 解析时间并添加插件时区信息，与get_now()保持一致
                             dt = datetime.fromisoformat(val)
                             if dt.tzinfo is None:
-                                from datetime import timezone, timedelta
-                                dt = dt.replace(tzinfo=timezone(timedelta(hours=8)))
+                                from ..utils import get_tz
+                                dt = dt.replace(tzinfo=get_tz())
                             row_dict[key] = dt
                         except Exception:
                             row_dict[key] = None

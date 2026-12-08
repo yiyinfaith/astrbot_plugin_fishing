@@ -108,6 +108,12 @@
         "type": "int",
         "hint": "每日刷新的时间点（小时，0-23），默认为0表示0点刷新。区域通行证当天有效，到这个时间失效",
         "default": 0
+      },
+      "timezone": {
+        "description": "时区",
+        "type": "string",
+        "hint": "插件里所有和时间有关的判断（每日刷新、签到、限购、限时商店/卡池/区域、冷却等）都按这个时区。填 IANA 时区名，如 Asia/Shanghai、Asia/Tokyo、UTC，也可以填 UTC+8 这样的偏移；填错时按 Asia/Shanghai",
+        "default": "Asia/Shanghai"
       }
     }
   },

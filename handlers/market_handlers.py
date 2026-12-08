@@ -394,7 +394,7 @@ async def shop(plugin: "FishingPlugin", event: AstrMessageEvent):
         current_time = get_now()
 
         def _as_utc8(value):
-            # 与 ShopService 的购买校验一致：带时区的换算到 UTC+8，不带时区的按 UTC+8 解释
+            # 与 ShopService 的购买校验一致：带时区的换算到插件时区，不带时区的按插件时区解释
             if isinstance(value, datetime):
                 value = value.isoformat()
             return plugin.shop_service._parse_datetime(value)

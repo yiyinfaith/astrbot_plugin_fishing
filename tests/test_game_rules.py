@@ -664,6 +664,31 @@ class GameRuleTests(unittest.TestCase):
         self.assertIn("结束: 01-01 08:00", text)
         self.assertNotIn("已结束", text)
 
+    def test_timezone_setting_drives_all_time_checks(self):
+        from datetime import datetime, timedelta
+        utils = __import__(type(self.plugin.shop_service).__module__.rsplit(".", 2)[0] + ".utils", fromlist=["x"])
+        self.addCleanup(utils.set_timezone, "Asia/Shanghai")
+        self.assertEqual(utils.get_now().utcoffset(), timedelta(hours=8))
+        moment = datetime(2030, 1, 1)
+        self.assertEqual(utils.resolve_timezone("asia/shanghai").utcoffset(moment), timedelta(hours=8))
+        self.assertEqual(utils.resolve_timezone("UTC+9").utcoffset(moment), timedelta(hours=9))
+        self.assertEqual(utils.resolve_timezone("-05:30").utcoffset(moment), -timedelta(hours=5, minutes=30))
+        self.assertIsNone(utils.resolve_timezone("火星/基地"))
+        self.assertFalse(utils.set_timezone("火星/基地"))
+        self.assertEqual(utils.get_now().utcoffset(), timedelta(hours=8))
+
+        self.assertTrue(utils.set_timezone("UTC-5"))
+        self.assertEqual(utils.get_now().utcoffset(), timedelta(hours=-5))
+        parsed = self.plugin.shop_service._parse_datetime("2030-01-01 00:00")
+        self.assertEqual(parsed.utcoffset(), timedelta(hours=-5))
+
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        plugin, _ = astrbot_stub.load_plugin(Path(tmp.name), {"game": {"timezone": "Asia/Tokyo"}})
+        plugin.fishing_service.stop_auto_fishing_task()
+        self.addCleanup(lambda: run(plugin.terminate()))
+        self.assertEqual(utils.get_now().utcoffset(), timedelta(hours=9))
+
     # 审计：钓鱼商店购买 要校验商品确实属于所填的商店
     def test_shop_purchase_checks_the_given_shop_id(self):
         uid = self.new_user(coins=1000)

@@ -85,6 +85,7 @@ AstrBot 钓鱼养成游戏：钓鱼、鱼塘与水族箱、装备精炼、商店
 | `electric_fish.failure_penalty_cap` | `5000` | 电鱼失败最多扣除的金币，0 表示不封顶 |
 | `electric_fish.max_catch` | `50` | 电鱼成功时一次最多电走的鱼数 |
 | `game.daily_reset_hour` | `0` | 每日刷新时间（0-23 点），通行证的当天有效期到这个时间结束 |
+| `game.timezone` | `Asia/Shanghai` | 插件所有时间判断使用的时区（IANA 名称或 `UTC+8` 这样的偏移），填错时按 `Asia/Shanghai` |
 | `signin.min_reward` / `signin.max_reward` | `100` / `300` | 每日签到随机获得的金币范围 |
 | `pond.capacities` | `480,1000,2000,5000,10000` | 鱼塘容量档位，第一个是新玩家的初始容量 |
 | `pond.upgrade_costs` | `20000,100000,500000,2000000` | 升到第 2、3……档的价格，个数比档位少 1 |

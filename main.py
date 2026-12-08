@@ -33,6 +33,7 @@ from .core.services.fish_weight_service import FishWeightService
 from .core.database.connection_manager import DatabaseConnectionManager
 from .core.database.migration import run_migrations
 from .core.game_settings import build_fishing_rules, build_pond_upgrades, build_refine, build_signin
+from .core.utils import set_timezone
 
 # ==========================================================
 # 导入所有指令函数
@@ -80,6 +81,9 @@ class FishingPlugin(Star):
         steal_config = config.get("steal", {})
         electric_fish_config = config.get("electric_fish", {})
         game_global_config = config.get("game", {})
+        timezone_name = game_global_config.get("timezone", "Asia/Shanghai")
+        if not set_timezone(timezone_name):
+            logger.warning(f"[钓鱼] 无法识别时区 {timezone_name!r}，改用 Asia/Shanghai")
         user_config = config.get("user", {})
         market_config = config.get("market", {})
         sell_prices_config = config.get("sell_prices", {})

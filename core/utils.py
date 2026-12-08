@@ -1,21 +1,67 @@
 import random
-from datetime import datetime, date, timedelta, timezone
+import re
+from datetime import datetime, date, timedelta, timezone, tzinfo
 from typing import List, Optional, Tuple, Any, Union
 
 DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
-UTC8 = timezone(timedelta(hours=8))
+DEFAULT_TIMEZONE = "Asia/Shanghai"
+# 没有时区数据库（如 Windows 未装 tzdata）时的兜底
+_FIXED_OFFSETS = {"asia/shanghai": 8, "asia/hong_kong": 8, "asia/taipei": 8, "asia/singapore": 8,
+                  "asia/tokyo": 9, "asia/seoul": 9, "utc": 0, "etc/utc": 0}
+_tz: tzinfo = timezone(timedelta(hours=8), DEFAULT_TIMEZONE)
 
-# 获取当前的UTC+8时间
+
+def resolve_timezone(name: Any) -> Optional[tzinfo]:
+    """解析时区：IANA 名称（大小写不敏感，如 Asia/Shanghai）或 UTC+8 / +08:00 这样的偏移。"""
+    text = str(name or "").strip()
+    if not text:
+        return None
+    match = re.fullmatch(r"(?:UTC|GMT)?\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?", text, re.IGNORECASE)
+    if match:
+        sign, hours, minutes = match.group(1), int(match.group(2)), int(match.group(3) or 0)
+        if hours > 14 or minutes >= 60:
+            return None
+        offset = timedelta(hours=hours, minutes=minutes)
+        return timezone(-offset if sign == "-" else offset, text)
+    try:
+        from zoneinfo import ZoneInfo, available_timezones
+        try:
+            return ZoneInfo(text)
+        except Exception:
+            lowered = text.lower()
+            for candidate in available_timezones():
+                if candidate.lower() == lowered:
+                    return ZoneInfo(candidate)
+    except Exception:
+        pass
+    hours = _FIXED_OFFSETS.get(text.lower())
+    return timezone(timedelta(hours=hours), text) if hours is not None else None
+
+
+def set_timezone(name: Any) -> bool:
+    """设置插件使用的时区，无效时保持默认的 Asia/Shanghai 并返回 False。"""
+    global _tz
+    resolved = resolve_timezone(name) if str(name or "").strip() else resolve_timezone(DEFAULT_TIMEZONE)
+    _tz = resolved or resolve_timezone(DEFAULT_TIMEZONE) or timezone(timedelta(hours=8), DEFAULT_TIMEZONE)
+    return resolved is not None
+
+
+def get_tz() -> tzinfo:
+    """插件配置的时区，所有与时间相关的判断都按它来。"""
+    return _tz
+
+
+# 获取插件时区的当前时间
 def get_now() -> datetime:
-    return datetime.now(UTC8)
+    return datetime.now(_tz)
 
 def ensure_aware(value: Union[str, datetime, None]) -> Optional[datetime]:
-    """把库里读到的时间统一成 UTC+8 的 aware datetime。
+    """把库里读到的时间统一成插件时区的 aware datetime。
 
     历史数据是用 naive 的 datetime.now()（服务器本地时区）写入的，直接和
     get_now() 比较会抛 "can't compare offset-naive and offset-aware"。
-    这里按服务器本地时区解释 naive 值再换算到 UTC+8，UTC 部署的老数据也能
+    这里按服务器本地时区解释 naive 值再换算到插件时区，UTC 部署的老数据也能
     正确对齐。
     """
     if value is None:
@@ -33,7 +79,7 @@ def ensure_aware(value: Union[str, datetime, None]) -> Optional[datetime]:
     if value.tzinfo is None:
         # naive 值按服务器本地时区解释
         value = value.astimezone()
-    return value.astimezone(UTC8)
+    return value.astimezone(_tz)
 
 def get_today() -> date:
     return get_now().date()

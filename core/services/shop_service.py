@@ -12,7 +12,7 @@ from ..repositories.abstract_repository import (
     AbstractUserRepository,
     AbstractShopRepository,
 )
-from ..utils import UTC8, get_now
+from ..utils import get_now, get_tz
 
 
 # 一次购买最多生成的鱼竿和饰品数量
@@ -43,7 +43,7 @@ class ShopService:
             return None
         try:
             parsed = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
-            return parsed.astimezone(UTC8) if parsed.tzinfo else parsed.replace(tzinfo=UTC8)
+            return parsed.astimezone(get_tz()) if parsed.tzinfo else parsed.replace(tzinfo=get_tz())
         except Exception:
             return None
 
@@ -208,7 +208,7 @@ class ShopService:
         if item.get("per_user_daily_limit") is not None and item["per_user_daily_limit"] > 0:
             # 处理每日限购：数据库记录时间为UTC（SQLite CURRENT_TIMESTAMP），需将本地零点换算为UTC
             now_utc = datetime.now(timezone.utc)
-            now_local = now_utc.astimezone(timezone(timedelta(hours=8)))
+            now_local = now_utc.astimezone(get_tz())
             local_midnight = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
             start_of_day_utc = local_midnight.astimezone(timezone.utc).replace(tzinfo=None)
             purchased_today = self.shop_repo.get_user_purchased_count(user_id, item_id, since=start_of_day_utc)

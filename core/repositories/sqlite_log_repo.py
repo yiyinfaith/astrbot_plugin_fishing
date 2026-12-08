@@ -6,6 +6,7 @@ from astrbot.api import logger
 from ..database.connection_manager import DatabaseConnectionManager
 from .abstract_repository import AbstractLogRepository
 from ..domain.models import UserFishStat
+from ..utils import get_now
 
 class SqliteLogRepository(AbstractLogRepository):
     """日志类数据仓储的SQLite实现"""
@@ -13,7 +14,6 @@ class SqliteLogRepository(AbstractLogRepository):
     def __init__(self, db_path: str, connection_manager: DatabaseConnectionManager | None = None):
         self.db_path = db_path
         self._connection_manager = connection_manager or DatabaseConnectionManager(db_path)
-        self.UTC8 = timezone(timedelta(hours=8))
 
     def _row_to_user_fish_stat(self, row: sqlite3.Row) -> Optional[UserFishStat]:
         if not row:
@@ -47,7 +47,7 @@ class SqliteLogRepository(AbstractLogRepository):
             )
 
             # 3) 清理30天前的签到记录（全局）
-            cutoff_date = (datetime.now(self.UTC8) - timedelta(days=30)).date()
+            cutoff_date = (get_now() - timedelta(days=30)).date()
             cursor.execute(
                 """
                 DELETE FROM check_ins
