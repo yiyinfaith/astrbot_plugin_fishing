@@ -36,8 +36,8 @@ async def user_backpack(plugin: "FishingPlugin", event: AstrMessageEvent):
 
     supports_forward = event.get_platform_name() in {"aiocqhttp", "satori"}
     longest_category = max(1, *(len(entries) for entries in backpack.values()))
-    # Limit attachment dimensions while keeping all cards in a single forward.
-    batch_size = 12 if supports_forward else longest_category
+    # 限制单张图片尺寸：支持合并转发的平台合成一条转发，其他平台分成几张图依次发送。
+    batch_size = 12 if supports_forward else 16
     nodes = []
     for start in range(0, longest_category, batch_size):
         batch = {category: entries[start:start + batch_size] for category, entries in backpack.items()}
@@ -66,10 +66,11 @@ async def user_backpack(plugin: "FishingPlugin", event: AstrMessageEvent):
             content = [Plain("\n".join(lines))]
         if not supports_forward:
             yield event.chain_result(content)
-            return
+            continue
         nodes.append(Node(uin=event.get_self_id(), name="钓鱼背包", content=content))
 
-    yield event.chain_result([Nodes(nodes)])
+    if nodes:
+        yield event.chain_result([Nodes(nodes)])
 
 
 async def pond(plugin: "FishingPlugin", event: AstrMessageEvent):
@@ -263,8 +264,8 @@ async def refine_help(plugin: "FishingPlugin", event: AstrMessageEvent):
 • 售价 = 基础价(按稀有度) × 精炼等级乘数
 • 基础价（示例）：1★=100，2★=500，3★=2000，4★=5000，5★=10000
 • 精炼乘数（示例）：1→10级：1.0, 1.6, 3.0, 6.0, 12.0, 25.0, 55.0, 125.0, 280.0, 660.0
-• 设计目标：收益随等级近指数增长，高精炼装备可覆盖成本并获得显著利润
-• 出售所有会逐件按该规则计价，跳过正在装备的物品
+• 商店有售价的装备，基础回收价不超过售价的一半
+• 「卖出所有鱼竿 / 卖出所有饰品」逐件按该规则计价，跳过装备中和已锁定的物品
 • 玩家市场价格由卖家自定，不受该公式限制
 
 ═══════════════════════════════════
@@ -296,8 +297,8 @@ async def refine_help(plugin: "FishingPlugin", event: AstrMessageEvent):
 📝 命令用法
 ═══════════════════════════════════
 
-• /精炼鱼竿 [鱼竿ID]
-• /精炼饰品 [饰品ID]
+• /精炼 R短码（鱼竿，例如 /精炼 R1A2B）
+• /精炼 A短码（饰品，例如 /精炼 A3C4D）
 • 需要至少两件同模板装备（目标 + 材料）
 • 查看装备编号：钓鱼背包
 

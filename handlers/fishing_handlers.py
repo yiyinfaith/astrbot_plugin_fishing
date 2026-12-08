@@ -1,7 +1,7 @@
 from astrbot.api.event import AstrMessageEvent
 from astrbot.api import logger
 from ..utils import safe_get_file_path
-from ..draw.pokedex import draw_pokedex
+from ..draw.pokedex import FISH_PER_PAGE, draw_pokedex
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -137,7 +137,7 @@ class FishingHandlers:
         user_id = self.plugin._get_effective_user_id(event)
         args = event.message_str.split()
         page = 1
-        if len(args) > 1 and args[1].isdigit():
+        if len(args) > 1 and args[1].isascii() and args[1].isdigit():
             page = int(args[1])
 
         pokedex_data = self.fishing_service.get_user_pokedex(user_id)
@@ -152,6 +152,8 @@ class FishingHandlers:
             yield event.plain_result("❌ 您还没有捕捉到任何鱼类，快去钓鱼吧！")
             return
 
+        total_pages = (len(pokedex_list) + FISH_PER_PAGE - 1) // FISH_PER_PAGE
+        page = max(1, min(page, total_pages))
         user_info = self.plugin.user_repo.get_by_id(user_id)
 
         # 绘制图片

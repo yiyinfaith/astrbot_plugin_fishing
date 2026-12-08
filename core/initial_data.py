@@ -232,7 +232,7 @@ ITEM_DATA = [
         3,
         "使用：10分钟内，钓到稀有鱼的概率提升5%。",
         0,
-        False,
+        True,
         None,
         "RARE_FISH_BOOST",
         '{"duration_seconds": 600, "multiplier": 0.05}',

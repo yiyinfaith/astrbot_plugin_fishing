@@ -624,13 +624,13 @@ class FishingAdminAPI:
         user = self._user_or_error(query.get("user_id"))
         return _check(self.p.user_service.get_user_inventory_for_admin(user.user_id))
 
-    def _item_args(self, body: dict, allow_fish_quality: bool = True):
+    def _item_args(self, body: dict):
         item_type = body.get("item_type")
         if item_type not in ("fish", "rod", "accessory", "bait", "item"):
             raise ApiError("物品类型无效")
         item_id = _int(body.get("item_id"), "物品", minimum=1)
         quantity = _int(body.get("quantity"), "数量", default=1, minimum=1, maximum=100000)
-        quality = _int(body.get("quality_level"), "品质", default=0, minimum=0, maximum=1) if allow_fish_quality else 0
+        quality = _int(body.get("quality_level"), "品质", default=0, minimum=0, maximum=1)
         return item_type, item_id, quantity, quality if item_type == "fish" else 0
 
     def user_inventory_add(self, query, body):
@@ -640,8 +640,8 @@ class FishingAdminAPI:
 
     def user_inventory_remove(self, query, body):
         user = self._user_or_error(body.get("user_id"))
-        item_type, item_id, quantity, _ = self._item_args(body, allow_fish_quality=False)
-        return _check(self.p.user_service.remove_item_from_user_inventory(user.user_id, item_type, item_id, quantity))
+        item_type, item_id, quantity, quality = self._item_args(body)
+        return _check(self.p.user_service.remove_item_from_user_inventory(user.user_id, item_type, item_id, quantity, quality))
 
     def user_rod_update(self, query, body):
         user = self._user_or_error(body.get("user_id"))

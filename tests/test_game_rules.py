@@ -604,6 +604,112 @@ class GameRuleTests(unittest.TestCase):
         self.assertEqual(self.plugin.user_repo.get_by_id(uid).coins, 1090)
         self.assertGreaterEqual(self.plugin.user_repo.get_by_id(uid).max_coins, 1090)
 
+    # 审计：每日补给池发的道具都能用
+    def test_daily_supply_items_can_be_used(self):
+        uid = self.new_user(coins=10000)
+        free_pool = self.plugin.gacha_service.get_daily_free_pool()
+        pool = self.plugin.gacha_repo.get_pool_by_id(free_pool.gacha_pool_id)
+        item_ids = [i.item_id for i in pool.items if i.item_type == "item"]
+        self.assertTrue(item_ids)
+        for item_id in item_ids:
+            self.inventory.add_item_to_user(uid, item_id, 1)
+            result = self.plugin.inventory_service.use_item(uid, item_id, 1)
+            self.assertTrue(result["success"], result)
+            self.assertEqual(self.inventory.get_user_item_inventory(uid).get(item_id, 0), 0)
+
+    # 审计：面板移除鱼时按所选品质扣除
+    def test_admin_removes_fish_of_selected_quality(self):
+        uid = self.new_user()
+        self.inventory.add_fish_to_inventory(uid, 1, 5, 1)
+        self.inventory.add_fish_to_inventory(uid, 1, 1, 0)
+        api = self.plugin.admin_api
+        body = {"user_id": uid, "item_type": "fish", "item_id": 1, "quantity": 2, "quality_level": 1}
+        run(api.call(api.user_inventory_remove, {}, body))
+        held = {f.quality_level: f.quantity for f in self.inventory.get_fish_inventory(uid)}
+        self.assertEqual(held, {0: 1, 1: 3})
+        with self.assertRaises(Exception):
+            run(api.call(api.user_inventory_remove, {}, {**body, "quantity": 9}))
+        self.assertEqual({f.quality_level: f.quantity for f in self.inventory.get_fish_inventory(uid)}, held)
+
+    # 审计：不支持合并转发的平台分成几张图发送，每张都不超出 Telegram 的尺寸限制
+    def test_backpack_without_forward_is_split_into_images(self):
+        from importlib import import_module
+        from io import BytesIO
+        from unittest.mock import AsyncMock, patch
+
+        from PIL import Image
+
+        uid = self.new_user()
+        rod_id = self.template_id(self.templates.get_all_rods, "碳素纤维竿", "rod_id")
+        self.plugin.user_service.add_item_to_user_inventory(uid, "rod", rod_id, 70)
+
+        class Event:
+            message_str = "钓鱼背包"
+
+            def get_sender_id(self):
+                return uid
+
+            def get_platform_name(self):
+                return "telegram"
+
+            def chain_result(self, elements):
+                return elements
+
+        handlers = import_module(f"{PLUGIN_DIR.name}.handlers.inventory_handlers")
+        with patch.object(handlers, "get_user_avatar", AsyncMock(return_value=None)):
+            results = run(self._collect(handlers.user_backpack(self.plugin, Event())))
+        self.assertGreater(len(results), 1)
+        for chain in results:
+            width, height = Image.open(BytesIO(chain[0].args[0])).size
+            self.assertLessEqual(width + height, 10000)
+
+    @staticmethod
+    async def _collect(gen):
+        return [r async for r in gen]
+
+    # 审计：精炼说明里的指令都真实存在
+    def test_refine_help_uses_real_commands(self):
+        from importlib import import_module
+
+        class Event:
+            def plain_result(self, text):
+                return text
+
+        handlers = import_module(f"{PLUGIN_DIR.name}.handlers.inventory_handlers")
+        text = run(self._collect(handlers.refine_help(self.plugin, Event())))[0]
+        for wrong in ("/精炼鱼竿", "/精炼饰品", "出售所有会"):
+            self.assertNotIn(wrong, text)
+        self.assertIn("/精炼 R", text)
+
+    # 审计：图鉴页码超出范围时显示最近的一页
+    def test_pokedex_page_is_clamped(self):
+        from importlib import import_module
+        from unittest.mock import AsyncMock, patch
+
+        uid = self.new_user(coins=1000)
+        self.plugin.fishing_service.go_fish(uid)
+        pages = []
+
+        class Event:
+            def __init__(self, text):
+                self.message_str = text
+
+            def get_sender_id(self):
+                return uid
+
+            def plain_result(self, text):
+                return text
+
+            def image_result(self, path):
+                return path
+
+        module = import_module(f"{PLUGIN_DIR.name}.handlers.fishing_handlers")
+        draw = AsyncMock(side_effect=lambda *a, **k: pages.append(k["page"]))
+        with patch.object(module, "draw_pokedex", draw):
+            for text in ("鱼类图鉴 0", "鱼类图鉴 99999999999999999999", "鱼类图鉴"):
+                run(self._collect(self.plugin.fishing_handlers.fish_pokedex(Event(text))))
+        self.assertEqual(pages, [1, 1, 1])
+
     # 10. 除了新手木竿，内置鱼竿都有耐久
     def test_rod_durability(self):
         for rod in self.templates.get_all_rods():
@@ -642,7 +748,7 @@ class UpgradeMigrationTests(unittest.TestCase):
             INSERT INTO users (user_id, nickname) VALUES ('u', 'u'), ('v', 'v');
             INSERT INTO user_rods (user_id, rod_id, refine_level) VALUES ('u', 1, 2), ('u', 5, 10);
             INSERT INTO items (item_id, name, rarity, effect_description) VALUES (5, '{PASS_NAME}', 5, '进入特定钓鱼区域时自动消耗。');
-            INSERT INTO items (item_id, name, rarity) VALUES (2, '幸运药水', 3);
+            INSERT INTO items (item_id, name, rarity, is_consumable, effect_type) VALUES (2, '幸运药水', 3, 0, 'RARE_FISH_BOOST');
             INSERT INTO baits (bait_id, name, rarity) VALUES (1, '普通蚯蚓', 1);
             INSERT INTO accessories (accessory_id, name, rarity) VALUES (4, '海洋之心', 5);
             INSERT INTO gacha_pools (gacha_pool_id, name, cost_coins) VALUES (1, '稀有鱼竿池', 5000), (2, '珍贵饰品池', 10000), (3, '每日补给池', 0);
@@ -656,7 +762,8 @@ class UpgradeMigrationTests(unittest.TestCase):
         self.migration.run_migrations(str(self.db), str(self.migrations_dir))
         conn = sqlite3.connect(self.db)
         q = lambda sql, *a: conn.execute(sql, a).fetchall()
-        self.assertEqual(q("SELECT version FROM schema_version")[0][0], 3)
+        self.assertEqual(q("SELECT version FROM schema_version")[0][0], 4)
+        self.assertEqual(q("SELECT is_consumable FROM items WHERE name = '幸运药水'")[0][0], 1)
         self.assertEqual(dict(q("SELECT name, durability FROM rods")), {"新手木竿": None, "海神之赐": 3000, "自定义竿": None})
         self.assertEqual(sorted(q("SELECT rod_id, current_durability FROM user_rods WHERE user_id = 'u'")), [(1, None), (5, None)])
         self.assertEqual(q("SELECT quantity FROM gacha_pool_items WHERE gacha_pool_id = 1")[0][0], 2000)

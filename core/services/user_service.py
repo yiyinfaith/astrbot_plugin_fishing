@@ -721,7 +721,7 @@ class UserService:
         except Exception as e:
             return {"success": False, "message": f"添加物品失败: {str(e)}"}
 
-    def remove_item_from_user_inventory(self, user_id: str, item_type: str, item_id: int, quantity: int = 1) -> Dict[str, Any]:
+    def remove_item_from_user_inventory(self, user_id: str, item_type: str, item_id: int, quantity: int = 1, quality_level: int = 0) -> Dict[str, Any]:
         """
         从用户库存移除物品（管理员操作）
         
@@ -730,6 +730,7 @@ class UserService:
             item_type: 物品类型 (fish, rod, accessory, bait, item)
             item_id: 物品ID
             quantity: 数量
+            quality_level: 鱼的品质（0=普通，1=高品质），只对鱼类有效
             
         Returns:
             包含操作结果的字典
@@ -744,18 +745,16 @@ class UserService:
                 if not fish_template:
                     return {"success": False, "message": "鱼类不存在"}
                 
-                fish_inventory = self.inventory_repo.get_fish_inventory(user_id)
-                current_quantity = 0
-                for item in fish_inventory:
-                    if item.fish_id == item_id:
-                        current_quantity = item.quantity
-                        break
-                
+                current_quantity = sum(
+                    item.quantity for item in self.inventory_repo.get_fish_inventory(user_id)
+                    if item.fish_id == item_id and item.quality_level == quality_level
+                )
+                quality_label = "✨高品质" if quality_level == 1 else ""
                 if current_quantity < quantity:
-                    return {"success": False, "message": f"库存不足，当前只有 {current_quantity} 个"}
+                    return {"success": False, "message": f"库存不足，当前只有 {current_quantity} 条{quality_label}{fish_template.name}"}
                 
-                self.inventory_repo.update_fish_quantity(user_id, item_id, -quantity, 0)
-                return {"success": True, "message": f"成功移除 {fish_template.name} x{quantity}"}
+                self.inventory_repo.update_fish_quantity(user_id, item_id, -quantity, quality_level)
+                return {"success": True, "message": f"成功移除 {quality_label}{fish_template.name} x{quantity}"}
                 
             elif item_type == "rod":
                 rod_template = self.item_template_repo.get_rod_by_id(item_id)
