@@ -433,7 +433,7 @@ function marketView() {
 function shopsView() {
   if (state.sub?.type === 'shop') return shopDetailView();
   const rows = (state.data.shops?.rows || []).map(s => `<tr><td>#${s.shop_id}</td><td><strong>${esc(s.name)}</strong><span class="cell-sub">${esc(s.description || '')}</span></td><td>${esc(SHOP_TYPES[s.shop_type] || s.shop_type)}</td><td>${yesNo(s.is_active, '营业中', '已停用')}</td><td class="nowrap">${s.start_time || s.end_time ? `${time(s.start_time)} ~ ${time(s.end_time)}` : '长期'}${s.daily_start_time || s.daily_end_time ? `<span class="cell-sub">每日 ${esc(s.daily_start_time || '00:00')} - ${esc(s.daily_end_time || '23:59')}</span>` : ''}</td><td class="num">${fmt(s.sort_order)}</td><td class="num">${fmt(s.item_count)}</td><td>${rowActions([act('商品', 'shop-open', { id: s.shop_id }), act('编辑', 'shop-edit', { id: s.shop_id }), act('删除', 'shop-delete', { id: s.shop_id, name: s.name }, true)])}</td></tr>`);
-  return shell('商店', '商店与商品完全由面板管理，玩家用“商店”“商店购买”指令购买。', `<div class="panel">${table(['ID', '商店', '类型', '状态', '营业时间', { label: '排序', cls: 'num' }, { label: '商品数', cls: 'num' }, '操作'], rows, '还没有商店。')}</div>`, `<button type="button" class="btn primary" data-action="shop-create">${icon('plus')}新建商店</button>`);
+  return shell('商店', '商店与商品完全由面板管理，玩家用“钓鱼商店”“钓鱼商店购买”指令购买。', `<div class="panel">${table(['ID', '商店', '类型', '状态', '营业时间', { label: '排序', cls: 'num' }, { label: '商品数', cls: 'num' }, '操作'], rows, '还没有商店。')}</div>`, `<button type="button" class="btn primary" data-action="shop-create">${icon('plus')}新建商店</button>`);
 }
 
 function shopFormBody(s = {}) {
@@ -565,7 +565,7 @@ function gachaView() {
     const cost = p.cost_coins ? `${fmt(p.cost_coins)} 金币` : '免费';
     return `<tr><td>#${p.gacha_pool_id}</td><td><strong>${esc(p.name)}</strong><span class="cell-sub">${esc(p.description || '')}</span></td><td class="num">${cost}</td><td>${p.is_limited_time ? `${badge('限时', 'warn')}<span class="cell-sub">截止 ${time(p.open_until)}</span>` : badge('常驻', 'off')}</td><td class="num">${fmt(p.item_count)}</td><td>${rowActions([act('物品', 'pool-open', { id: p.gacha_pool_id }), act('编辑', 'pool-edit', { id: p.gacha_pool_id }), act('复制', 'pool-copy', { id: p.gacha_pool_id, name: p.name }), act('删除', 'pool-delete', { id: p.gacha_pool_id, name: p.name }, true)])}</td></tr>`;
   });
-  return shell('抽卡池', '玩家使用“抽卡 卡池ID”“十连 卡池ID”抽取。', `<div class="panel">${table(['ID', '卡池', { label: '单抽消耗', cls: 'num' }, '开放', { label: '物品数', cls: 'num' }, '操作'], rows, '还没有卡池。')}</div>`, `<button type="button" class="btn primary" data-action="pool-create">${icon('plus')}新建卡池</button>`);
+  return shell('抽卡池', '玩家使用“钓鱼抽卡 卡池ID”“钓鱼十连 卡池ID”抽取。', `<div class="panel">${table(['ID', '卡池', { label: '单抽消耗', cls: 'num' }, '开放', { label: '物品数', cls: 'num' }, '操作'], rows, '还没有卡池。')}</div>`, `<button type="button" class="btn primary" data-action="pool-create">${icon('plus')}新建卡池</button>`);
 }
 
 function poolFormBody(p = {}) {

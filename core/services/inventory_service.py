@@ -705,7 +705,7 @@ class InventoryService:
         now = get_now()
         previous_bait = self.item_template_repo.get_bait_by_id(user.current_bait_id) if user.current_bait_id else None
         previous_start = ensure_aware(user.bait_start_time)
-        if previous_bait and previous_bait.duration_minutes > 0 and previous_start:
+        if previous_bait and previous_bait.is_consumable and previous_bait.duration_minutes > 0 and previous_start:
             if previous_bait.bait_id == bait_id and now < previous_start + timedelta(minutes=previous_bait.duration_minutes):
                 return {"success": True, "message": f"正在使用鱼饵【{bait_template.name}】"}
             self.inventory_repo.update_bait_quantity(user_id, previous_bait.bait_id, -1)
@@ -713,7 +713,7 @@ class InventoryService:
                 self.user_repo.update_bait_state(user_id, None, None)
                 return {"success": False, "message": "上一份鱼饵已到期，背包里没有剩余鱼饵"}
 
-        start = now if bait_template.duration_minutes > 0 else None
+        start = now if bait_template.is_consumable and bait_template.duration_minutes > 0 else None
         self.user_repo.update_bait_state(user_id, bait_id, start)
 
         return {"success": True, "message": f"💫 成功使用鱼饵【{bait_template.name}】"}

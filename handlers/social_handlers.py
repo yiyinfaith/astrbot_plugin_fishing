@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 async def ranking(plugin: "FishingPlugin", event: AstrMessageEvent):
     """
     查看排行榜。
-    支持按不同标准排序，例如：/排行榜 数量 或 /排行榜 重量 或 /排行榜 历史
+    支持按不同标准排序，例如：/钓鱼排行榜 数量 或 /钓鱼排行榜 重量 或 /钓鱼排行榜 历史
     默认按金币排名。
     """
     args = event.message_str.split()
@@ -105,7 +105,7 @@ async def steal_fish(plugin: "FishingPlugin", event: AstrMessageEvent):
 
     if not target_id:
         yield event.plain_result(
-            "❌ 请指定偷鱼的用户！\n用法：/偷鱼 @用户 或 /偷鱼 用户ID"
+            "❌ 请指定偷鱼的用户！\n用法：/钓鱼偷鱼 @用户 或 /钓鱼偷鱼 用户ID"
         )
         return
     if str(target_id) == str(user_id):
@@ -144,7 +144,7 @@ async def electric_fish(plugin: "FishingPlugin", event: AstrMessageEvent):
             target_id = parts[1].strip()
 
     if not target_id:
-        yield event.plain_result("❌ 请指定电鱼的用户！\n用法：/电鱼 @用户 或 /电鱼 用户ID")
+        yield event.plain_result("❌ 请指定电鱼的用户！\n用法：/钓鱼电鱼 @用户 或 /钓鱼电鱼 用户ID")
         return
     if str(target_id) == str(user_id):
         yield event.plain_result("不能电自己的鱼哦！")

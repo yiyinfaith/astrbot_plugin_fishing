@@ -132,14 +132,14 @@ async def peek_pond(plugin: "FishingPlugin", event: AstrMessageEvent):
     if target_user_id is None:
         message_text = event.message_str.strip()
         if len(message_text.split()) > 1:
-            # 支持 "偷看鱼塘 用户ID" 格式
+            # 支持 "钓鱼偷看鱼塘 用户ID" 格式
             parts = message_text.split()
             if len(parts) >= 2:
                 target_user_id = parts[1].strip()
 
     if not target_user_id:
         yield event.plain_result(
-            "❌ 请指定要查看的用户！\n用法：/偷看鱼塘 @用户 或 /偷看鱼塘 用户ID"
+            "❌ 请指定要查看的用户！\n用法：/钓鱼偷看鱼塘 @用户 或 /钓鱼偷看鱼塘 用户ID"
         )
         return
 
@@ -201,7 +201,7 @@ async def upgrade_pond(plugin: "FishingPlugin", event: AstrMessageEvent):
 
 
 async def open_all_money_bags(plugin: "FishingPlugin", event: AstrMessageEvent):
-    """开启全部钱袋：/开启全部钱袋"""
+    """开启全部钱袋：/钓鱼开启全部钱袋"""
     user_id = plugin._get_effective_user_id(event)
 
     result = plugin.inventory_service.open_all_money_bags(user_id)
@@ -265,7 +265,7 @@ async def refine_help(plugin: "FishingPlugin", event: AstrMessageEvent):
 • 基础价（示例）：1★=100，2★=500，3★=2000，4★=5000，5★=10000
 • 精炼乘数（示例）：1→10级：1.0, 1.6, 3.0, 6.0, 12.0, 25.0, 55.0, 125.0, 280.0, 660.0
 • 商店有售价的装备，基础回收价不超过售价的一半
-• 「卖出所有鱼竿 / 卖出所有饰品」逐件按该规则计价，跳过装备中和已锁定的物品
+• 「钓鱼卖出所有鱼竿」「钓鱼卖出所有饰品」逐件按该规则计价，跳过装备中和已锁定的物品
 • 玩家市场价格由卖家自定，不受该公式限制
 
 ═══════════════════════════════════
@@ -297,8 +297,8 @@ async def refine_help(plugin: "FishingPlugin", event: AstrMessageEvent):
 📝 命令用法
 ═══════════════════════════════════
 
-• /精炼 R短码（鱼竿，例如 /精炼 R1A2B）
-• /精炼 A短码（饰品，例如 /精炼 A3C4D）
+• /钓鱼精炼 R短码（鱼竿，例如 /钓鱼精炼 R1A2B）
+• /钓鱼精炼 A短码（饰品，例如 /钓鱼精炼 A3C4D）
 • 需要至少两件同模板装备（目标 + 材料）
 • 查看装备编号：钓鱼背包
 
@@ -313,7 +313,7 @@ async def use_equipment(plugin: "FishingPlugin", event: AstrMessageEvent, equipm
     args = event.message_str.split(" ")
     if len(args) < 2:
         yield event.plain_result(
-            "❌ 请指定要使用的物品ID，例如：/使用 R1A2B（鱼竿）、/使用 A3C4D（饰品）、/使用 D1（道具）、/使用 B2（鱼饵）\n💡 道具支持数量参数：/使用 D1 10（使用10个道具）"
+            "❌ 请指定要使用的物品ID，例如：/钓鱼使用 R1A2B（鱼竿）、/钓鱼使用 A3C4D（饰品）、/钓鱼使用 D1（道具）、/钓鱼使用 B2（鱼饵）\n💡 道具支持数量参数：/钓鱼使用 D1 10（使用10个道具）"
         )
         return
 
@@ -494,7 +494,7 @@ async def sell_equipment(plugin: "FishingPlugin", event: AstrMessageEvent, equip
     args = event.message_str.split(" ")
     if len(args) < 2:
         yield event.plain_result(
-            "❌ 请指定要出售的物品ID，例如：/出售 R1A2B（鱼竿）、/出售 A3C4D（饰品）、/出售 D1（道具）\n💡 道具支持数量参数：/出售 D1 10（出售10个道具）或 /出售 D1 一千（支持中文数字）"
+            "❌ 请指定要出售的物品ID，例如：/钓鱼出售 R1A2B（鱼竿）、/钓鱼出售 A3C4D（饰品）、/钓鱼出售 D1（道具）\n💡 道具支持数量参数：/钓鱼出售 D1 10（出售10个道具）或 /钓鱼出售 D1 一千（支持中文数字）"
         )
         return
 
@@ -590,7 +590,7 @@ async def lock_equipment(plugin: "FishingPlugin", event: AstrMessageEvent, equip
     args = event.message_str.split(" ")
     if len(args) < 2:
         yield event.plain_result(
-            "❌ 请指定要锁定的装备ID，例如：/锁定装备 R1A2B 或 /锁定装备 A3C4D"
+            "❌ 请指定要锁定的装备ID，例如：/钓鱼锁定装备 R1A2B 或 /钓鱼锁定装备 A3C4D"
         )
         return
 
@@ -649,7 +649,7 @@ async def unlock_equipment(plugin: "FishingPlugin", event: AstrMessageEvent, equ
     args = event.message_str.split(" ")
     if len(args) < 2:
         yield event.plain_result(
-            "❌ 请指定要解锁的装备ID，例如：/解锁装备 R1A2B 或 /解锁装备 A3C4D"
+            "❌ 请指定要解锁的装备ID，例如：/钓鱼解锁装备 R1A2B 或 /钓鱼解锁装备 A3C4D"
         )
         return
 

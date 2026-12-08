@@ -184,7 +184,7 @@ async def draw_pokedex(pokedex_data: Dict[str, Any], user_info: Dict[str, Any], 
 
     # 绘制页脚 - 使用背包颜色
     footer_y = img_height - PADDING - FOOTER_HEIGHT + 20
-    footer_text = f"◈ 第 {page} / {total_pages} 页 - 使用 /图鉴 [页码] 查看更多 ◈"
+    footer_text = f"◈ 第 {page} / {total_pages} 页 - 使用 /钓鱼图鉴 [页码] 查看更多 ◈"
     draw.text((PADDING, footer_y), footer_text, font=FONT_SMALL, fill=text_secondary)
 
     # 应用整个图片的圆角遮罩

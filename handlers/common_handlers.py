@@ -66,7 +66,7 @@ async def transfer_coins(self: "FishingPlugin", event: AstrMessageEvent):
     # 检查转账金额参数
     if len(args) < 3:
         yield event.plain_result(
-            "❌ 请指定转账金额，例如：/转账 @用户 1000 或 /转账 @用户 1万 或 /转账 @用户 一千"
+            "❌ 请指定转账金额，例如：/钓鱼转账 @用户 1000 或 /钓鱼转账 @用户 1万 或 /钓鱼转账 @用户 一千"
         )
         return
     
@@ -76,7 +76,7 @@ async def transfer_coins(self: "FishingPlugin", event: AstrMessageEvent):
     try:
         amount = parse_amount(amount_str)
     except Exception as e:
-        yield event.plain_result(f"❌ 无法解析转账金额：{str(e)}。示例：/转账 @用户 1000 或 /转账 @用户 1万 或 /转账 @用户 一千")
+        yield event.plain_result(f"❌ 无法解析转账金额：{str(e)}。示例：/钓鱼转账 @用户 1000 或 /钓鱼转账 @用户 1万 或 /钓鱼转账 @用户 一千")
         return
     
     from_user_id = self._get_effective_user_id(event)
@@ -93,7 +93,7 @@ async def update_nickname(self: "FishingPlugin", event: AstrMessageEvent):
     # 检查是否提供了新昵称
     if len(args) < 2:
         yield event.plain_result(
-            "❌ 请提供新昵称，例如：/更新昵称 新的昵称\n"
+            "❌ 请提供新昵称，例如：/钓鱼改昵称 新的昵称\n"
             "💡 昵称要求：\n"
             "  - 不能为空\n"
             "  - 长度不超过32个字符\n"

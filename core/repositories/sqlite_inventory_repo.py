@@ -281,8 +281,11 @@ class SqliteInventoryRepository(AbstractInventoryRepository):
 
             return result
 
-    def settle_fishing_catch(self, **settlement: Any) -> bool:
-        """将一次成功钓鱼的所有最终写操作放在同一事务中。"""
+    def settle_fishing_catch(self, **settlement: Any) -> Optional[Dict[str, Any]]:
+        """将一次成功钓鱼的所有最终写操作放在同一事务中。
+
+        金币不足时返回 None；成功时返回 {"released": [...]}，列出鱼塘放不下而放生的鱼。
+        """
         user_id = settlement["user_id"]
         fish_id = settlement["fish_id"]
         total_catches = settlement["total_catches"]
@@ -311,8 +314,7 @@ class SqliteInventoryRepository(AbstractInventoryRepository):
                 ),
             )
             if cursor.rowcount != 1:
-
-                return False
+                return None
 
             cursor.execute(
                 "SELECT COALESCE(SUM(quantity), 0) FROM user_fish_inventory WHERE user_id = ?",
@@ -323,43 +325,64 @@ class SqliteInventoryRepository(AbstractInventoryRepository):
                 0,
                 current_count + total_catches - settlement["fish_pond_capacity"],
             )
-            for _ in range(overflow):
+            released = []
+            kept_catches = total_catches
+            if overflow:
+                # 鱼塘放不下：从塘里的鱼和这次的渔获里放生价值最低的，同价时先放塘里的旧鱼
                 cursor.execute(
                     """
-                    SELECT fish_id, quality_level
-                    FROM user_fish_inventory
-                    WHERE user_id = ? AND quantity > 0
-                    ORDER BY RANDOM() LIMIT 1
+                    SELECT ufi.fish_id, ufi.quality_level, ufi.quantity, f.name,
+                           f.base_value * (1 + ufi.quality_level) AS unit_value
+                    FROM user_fish_inventory ufi JOIN fish f ON f.fish_id = ufi.fish_id
+                    WHERE ufi.user_id = ? AND ufi.quantity > 0
                     """,
                     (user_id,),
                 )
-                row = cursor.fetchone()
-                if row is None:
-                    break
-                cursor.execute(
-                    """
-                    UPDATE user_fish_inventory SET quantity = quantity - 1
-                    WHERE user_id = ? AND fish_id = ? AND quality_level = ?
-                    """,
-                    (user_id, row["fish_id"], row["quality_level"]),
-                )
-                cursor.execute(
-                    """
-                    DELETE FROM user_fish_inventory
-                    WHERE user_id = ? AND fish_id = ? AND quality_level = ? AND quantity <= 0
-                    """,
-                    (user_id, row["fish_id"], row["quality_level"]),
-                )
+                candidates = [
+                    (row["unit_value"], 0, row["fish_id"], row["quality_level"], row["quantity"], row["name"])
+                    for row in cursor.fetchall()
+                ]
+                cursor.execute("SELECT name, base_value FROM fish WHERE fish_id = ?", (fish_id,))
+                caught = cursor.fetchone()
+                candidates.append((
+                    caught["base_value"] * (1 + quality_level), 1, fish_id, quality_level,
+                    total_catches, caught["name"],
+                ))
+                candidates.sort(key=lambda c: (c[0], c[1]))
+                for _value, is_new, c_fish_id, c_quality, c_quantity, c_name in candidates:
+                    if overflow <= 0:
+                        break
+                    count = min(overflow, c_quantity)
+                    overflow -= count
+                    released.append({"fish_id": c_fish_id, "name": c_name, "quality_level": c_quality, "quantity": count})
+                    if is_new:
+                        kept_catches -= count
+                        continue
+                    cursor.execute(
+                        """
+                        UPDATE user_fish_inventory SET quantity = quantity - ?
+                        WHERE user_id = ? AND fish_id = ? AND quality_level = ?
+                        """,
+                        (count, user_id, c_fish_id, c_quality),
+                    )
+                    cursor.execute(
+                        """
+                        DELETE FROM user_fish_inventory
+                        WHERE user_id = ? AND fish_id = ? AND quality_level = ? AND quantity <= 0
+                        """,
+                        (user_id, c_fish_id, c_quality),
+                    )
 
-            cursor.execute(
-                """
-                INSERT INTO user_fish_inventory (user_id, fish_id, quality_level, quantity)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(user_id, fish_id, quality_level)
-                DO UPDATE SET quantity = quantity + excluded.quantity
-                """,
-                (user_id, fish_id, quality_level, total_catches),
-            )
+            if kept_catches > 0:
+                cursor.execute(
+                    """
+                    INSERT INTO user_fish_inventory (user_id, fish_id, quality_level, quantity)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(user_id, fish_id, quality_level)
+                    DO UPDATE SET quantity = quantity + excluded.quantity
+                    """,
+                    (user_id, fish_id, quality_level, kept_catches),
+                )
 
             rod_instance_id = settlement.get("rod_instance_id")
             rod_durability = settlement.get("rod_durability")
@@ -412,7 +435,7 @@ class SqliteInventoryRepository(AbstractInventoryRepository):
                 ),
             )
 
-            return True
+            return {"released": released}
 
     def get_user_equipped_rod(self, user_id: str) -> Optional[UserRodInstance]:
         """获取用户当前装备的钓竿实例"""

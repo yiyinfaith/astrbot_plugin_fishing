@@ -72,7 +72,7 @@ async def add_to_aquarium(self: "FishingPlugin", event: AstrMessageEvent):
     args = event.message_str.split(" ")
     
     if len(args) < 2:
-        yield event.plain_result("❌ 用法：/放入水族箱 <鱼ID> [数量]\n💡 使用「水族箱」命令查看水族箱中的鱼")
+        yield event.plain_result("❌ 用法：/钓鱼放入水族箱 <鱼ID> [数量]\n💡 使用「钓鱼水族箱」命令查看水族箱中的鱼")
         return
 
     try:
@@ -114,7 +114,7 @@ async def remove_from_aquarium(self: "FishingPlugin", event: AstrMessageEvent):
     args = event.message_str.split(" ")
     
     if len(args) < 2:
-        yield event.plain_result("❌ 用法：/移出水族箱 <鱼ID> [数量]\n💡 使用「水族箱」命令查看水族箱中的鱼")
+        yield event.plain_result("❌ 用法：/钓鱼移出水族箱 <鱼ID> [数量]\n💡 使用「钓鱼水族箱」命令查看水族箱中的鱼")
         return
 
     try:
@@ -175,12 +175,12 @@ async def aquarium_help(self: "FishingPlugin", event: AstrMessageEvent):
 🔹 可以正常上架和购买
 
 📋 可用命令：
-• /水族箱 - 查看水族箱中的鱼
-• /放入水族箱 <鱼ID> [数量] - 将鱼从鱼塘放入水族箱
-• /移出水族箱 <鱼ID> [数量] - 将鱼从水族箱移回鱼塘
-• /升级水族箱 - 升级水族箱容量
-• /水族箱 帮助 - 显示此帮助信息
+• /钓鱼水族箱 - 查看水族箱中的鱼
+• /钓鱼放入水族箱 <鱼ID> [数量] - 将鱼从鱼塘放入水族箱
+• /钓鱼移出水族箱 <鱼ID> [数量] - 将鱼从水族箱移回鱼塘
+• /钓鱼升级水族箱 - 升级水族箱容量
+• /钓鱼水族箱 帮助 - 显示此帮助信息
 
-💡 提示：使用「水族箱」命令查看鱼ID"""
+💡 提示：使用「钓鱼水族箱」命令查看鱼ID"""
     
     yield event.plain_result(message)

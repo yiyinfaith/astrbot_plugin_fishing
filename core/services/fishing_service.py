@@ -55,22 +55,16 @@ class FishingService:
         self.auto_fishing_thread: Optional[threading.Thread] = None
         self.auto_fishing_running = False
         self._auto_fishing_stop_event = threading.Event()
-        # 可选的消息通知回调：签名 (target: str, message: str) -> None，用于消息通知
+        # 可选的消息通知回调：签名 (user_id: str, message: str) -> None
         self._notifier = None
-        # 通知目标可配置，默认群聊。可由 config['notifications']['relocation_target'] 覆盖
-        notifications_cfg = self.config.get("notifications", {}) if isinstance(self.config, dict) else {}
-        self._notification_target = notifications_cfg.get("relocation_target", "group")
+        # 自动钓鱼时已提醒过「鱼塘满了」的玩家，避免每一竿都提醒
+        self._pond_full_notified = set()
+        self._last_buff_cleanup = float("-inf")
         
 
-    def register_notifier(self, notifier, default_target: Optional[str] = None):
-        """
-        注册一个用于发送系统消息的回调（如群聊推送）。
-        回调应为同步函数，签名为 (target: str, message: str) -> None。
-        默认目标可通过参数或配置指定。
-        """
+    def register_notifier(self, notifier):
+        """注册给玩家推送消息的回调，签名为 (user_id: str, message: str) -> None，在后台线程中调用。"""
         self._notifier = notifier
-        if default_target:
-            self._notification_target = default_target
 
     def _get_bait_rod_requirement_error(self, user_id: str, bait_template) -> Optional[str]:
         required_rod_rarity = getattr(bait_template, "required_rod_rarity", 0) or 0
@@ -120,9 +114,9 @@ class FishingService:
             return {"success": False, "message": "❌您还没有注册，请先使用 /钓鱼注册 命令注册。"}
 
         if enabled:
-            return {"success": True, "message": "🎣 自动钓鱼已开启！"}
+            return {"success": True, "enabled": True, "message": "🎣 自动钓鱼已开启！"}
         else:
-            return {"success": True, "message": "🚫 自动钓鱼已关闭！"}
+            return {"success": True, "enabled": False, "message": "🚫 自动钓鱼已关闭！"}
 
     @atomic_game_operation
     def go_fish(self, user_id: str, *, auto: bool | None = None) -> Dict[str, Any]:
@@ -180,15 +174,20 @@ class FishingService:
             if bait_template:
                 requirement_error = self._get_bait_rod_requirement_error(user_id, bait_template)
                 if requirement_error:
-                    if bait_template.duration_minutes > 0 and user.bait_start_time:
+                    if bait_template.is_consumable and bait_template.duration_minutes > 0 and user.bait_start_time:
                         self.inventory_repo.update_bait_quantity(user_id, user.current_bait_id, -1)
                     self.user_repo.update_bait_state(user_id, None, None)
-                    return {"success": False, "message": requirement_error}
+                    return {"success": False, "message": f"{requirement_error}，已卸下鱼饵", "bait_removed": True}
         
         fishing_cost = zone.fishing_cost
         if not user.can_afford(fishing_cost):
             if auto:
                 self.user_repo.set_auto_fishing_enabled(user_id, False)
+                return {
+                    "success": False,
+                    "message": f"金币不足，需要 {fishing_cost} 金币，自动钓鱼已关闭。",
+                    "auto_disabled": True,
+                }
             return {"success": False, "message": f"金币不足，需要 {fishing_cost} 金币。"}
 
         # 需要通行证的区域：当天第一次钓鱼时消耗 1 张
@@ -388,6 +387,12 @@ class FishingService:
         )
         if not settled:
             return {"success": False, "message": f"金币不足，需要 {fishing_cost} 金币。"}
+        released = settled.get("released") or []
+        if released:
+            parts = [
+                f"{r['name']}{'（高品质）' if r['quality_level'] else ''}×{r['quantity']}" for r in released
+            ]
+            notices.append(f"🪣 鱼塘满了，放生了价值最低的鱼：{'、'.join(parts)}。可以卖鱼或升级鱼塘腾出空间")
 
         # 7. 构建成功返回结果
         result = {
@@ -409,6 +414,8 @@ class FishingService:
             result["equipment_broken_messages"] = equipment_broken_messages
         if notices:
             result["notices"] = notices
+        if released:
+            result["pond_full"] = True
 
         return result
 
@@ -429,6 +436,9 @@ class FishingService:
         inventory = self.inventory_repo.get_user_bait_inventory(user.user_id)
 
         if template and inventory.get(bait_id, 0) > 0:
+            if not template.is_consumable:
+                # 无消耗的鱼饵（如拟饵）一直挂着，不扣数量
+                return template
             if template.duration_minutes > 0:
                 if previous_start and now < previous_start + timedelta(minutes=template.duration_minutes):
                     return template
@@ -443,7 +453,9 @@ class FishingService:
         if template is None:
             bait_id = self._get_random_usable_bait_id(user.user_id)
             template = self.item_template_repo.get_bait_by_id(bait_id) if bait_id else None
-        if template and template.duration_minutes > 0:
+        if template and not template.is_consumable:
+            pass
+        elif template and template.duration_minutes > 0:
             start_time = now
         elif template:
             quantity = inventory.get(bait_id, 0)
@@ -825,24 +837,52 @@ class FishingService:
             return
         try:
             self._notifier(user_id, message)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"推送自动钓鱼消息给 {user_id} 失败: {e}")
 
     def _process_auto_fishing_user(self, user_id: str) -> None:
-        """处理单个自动钓鱼用户，异常由循环按用户隔离。"""
+        """处理单个自动钓鱼用户，异常由循环按用户隔离。
+
+        只把需要玩家处理的情况推送给玩家：换区、自动关闭、卸下鱼饵、鱼竿损坏、
+        消耗通行证；鱼塘满了只在开始放生时提醒一次，腾出空间后再满会再提醒。
+        """
         result = self.go_fish(user_id, auto=True)
         message = result.get("message", "")
-        if result.get("zone_requirement_failed") or "已自动传送回" in message:
-            self._notify(user_id, message)
+        lines = []
+        if (
+            result.get("zone_requirement_failed") or result.get("auto_disabled")
+            or result.get("bait_removed") or "已自动传送回" in message
+        ):
+            lines.append(message)
+        lines.extend(result.get("equipment_broken_messages") or [])
+        for notice in result.get("notices") or []:
+            if notice.startswith("🪣"):
+                if user_id in self._pond_full_notified:
+                    continue
+                self._pond_full_notified.add(user_id)
+            lines.append(notice)
+        if result.get("success") and not result.get("pond_full"):
+            self._pond_full_notified.discard(user_id)
+        if lines:
+            self._notify(user_id, "【自动钓鱼】" + "\n".join(lines))
 
-        for msg in result.get("equipment_broken_messages") or []:
-            self._notify(user_id, msg)
+    def cleanup_expired_buffs(self, force: bool = False) -> None:
+        """删除已过期的效果记录（如每天一条的区域通行证），最多每小时执行一次。"""
+        now = time.monotonic()
+        if not force and now - self._last_buff_cleanup < 3600:
+            return
+        self._last_buff_cleanup = now
+        try:
+            self.buff_repo.delete_expired()
+        except Exception as e:
+            logger.warning(f"清理过期效果记录失败: {e}")
 
     def _auto_fishing_loop(self):
         """自动钓鱼循环任务，由后台线程执行。"""
         while self.auto_fishing_running:
             try:
                 # 获取所有开启自动钓鱼的用户
+                self.cleanup_expired_buffs()
                 auto_users_ids = self.user_repo.get_all_user_ids(auto_fishing_only=True)
 
                 for user_id in auto_users_ids:

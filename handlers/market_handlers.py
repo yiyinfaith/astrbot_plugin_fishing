@@ -34,7 +34,7 @@ async def sell_by_rarity(plugin: "FishingPlugin", event: AstrMessageEvent):
 
     if len(args) < 2:
         yield event.plain_result(
-            "❌ 用法：卖出稀有度鱼 <星级> [更多星级]\n例如：卖出稀有度鱼 3 4 5"
+            "❌ 用法：钓鱼卖出稀有度鱼 <星级> [更多星级]\n例如：钓鱼卖出稀有度鱼 3 4 5"
         )
         return
 
@@ -90,9 +90,9 @@ async def sell_all_accessories(plugin: "FishingPlugin", event: AstrMessageEvent)
 
 
 async def shop(plugin: "FishingPlugin", event: AstrMessageEvent):
-    """查看商店：/商店 [商店ID]"""
+    """查看商店：/钓鱼商店 [商店ID]"""
     args = event.message_str.split(" ")
-    # /商店 → 列表
+    # /钓鱼商店 → 列表
     if len(args) == 1:
         result = plugin.shop_service.get_shops()
         if not result or not result.get("success"):
@@ -120,7 +120,7 @@ async def shop(plugin: "FishingPlugin", event: AstrMessageEvent):
             )
             if s.get("description"):
                 msg += f"   - {s.get('description')}\n"
-        msg += "\n💡 使用「商店 商店ID」查看详情；使用「商店购买 商店ID 商品ID [数量]」购买\n"
+        msg += "\n💡 使用「钓鱼商店 商店ID」查看详情；使用「钓鱼商店购买 商店ID 商品ID [数量]」购买\n"
 
         # 检查消息长度，如果太长则分多次发送
         if len(msg) > 1500:
@@ -137,7 +137,7 @@ async def shop(plugin: "FishingPlugin", event: AstrMessageEvent):
             yield event.plain_result(msg)
         return
 
-    # /商店 <ID> → 详情
+    # /钓鱼商店 <ID> → 详情
     shop_id = args[1]
     if not shop_id.isdigit():
         yield event.plain_result("❌ 商店ID必须是数字")
@@ -490,17 +490,17 @@ async def shop(plugin: "FishingPlugin", event: AstrMessageEvent):
         if i < len(items) - 1:
             msg += "─" * 30 + "\n"
     msg += "═" * 50 + "\n"
-    msg += "💡 购买：商店购买 商店ID 商品ID [数量]\n"
-    msg += "示例：商店购买 1 2 5"
+    msg += "💡 购买：钓鱼商店购买 商店ID 商品ID [数量]\n"
+    msg += "示例：钓鱼商店购买 1 2 5"
     yield event.plain_result(msg)
 
 
 async def buy_in_shop(plugin: "FishingPlugin", event: AstrMessageEvent):
-    """按商店池购买：/商店购买 <商店ID> <商品ID> [数量]"""
+    """按商店池购买：/钓鱼商店购买 <商店ID> <商品ID> [数量]"""
     user_id = plugin._get_effective_user_id(event)
     args = event.message_str.split(" ")
     if len(args) < 3:
-        yield event.plain_result("❌ 用法：商店购买 商店ID 商品ID [数量]\n💡 支持中文数字，如：商店购买 1 2 五")
+        yield event.plain_result("❌ 用法：钓鱼商店购买 商店ID 商品ID [数量]\n💡 支持中文数字，如：钓鱼商店购买 1 2 五")
         return
     shop_id, item_id = args[1], args[2]
     if not shop_id.isdigit() or not item_id.isdigit():
@@ -601,7 +601,7 @@ async def market(plugin: "FishingPlugin", event: AstrMessageEvent):
         return
 
     full_message += "💡 挂单有效期为5天，过期将自动下架返还\n"
-    full_message += "💡 使用「购买 ID」购买，例如：购买 C5"
+    full_message += "💡 使用「钓鱼购买 ID」购买，例如：钓鱼购买 C5"
 
     # 为避免消息过长，进行分割发送
     if len(full_message) > 1800:
@@ -626,7 +626,7 @@ async def market(plugin: "FishingPlugin", event: AstrMessageEvent):
 async def list_any(
     plugin: "FishingPlugin", event: AstrMessageEvent, is_anonymous: bool = False
 ):
-    """统一上架命令：/上架 <ID> <价格> [数量] [匿名]
+    """统一上架命令：/钓鱼上架 <ID> <价格> [数量] [匿名]
     - Rxxxx: 魚竿實例
     - Axxxx: 飾品實例
     - Dxxxx: 道具模板
@@ -636,7 +636,7 @@ async def list_any(
     args = event.message_str.split(" ")
     if len(args) < 3:
         yield event.plain_result(
-            "❌ 用法：/上架 ID 价格 [数量] [匿名]\n示例：/上架 R2N9C 1000、/上架 D1 1万 10、/上架 F3 五十 5 匿名\n💡 挂单有效期为5天，过期将自动下架返还\n💡 匿名参数必须在最后\n💡 支持中文数字，如：一千、1万、五十等"
+            "❌ 用法：/钓鱼上架 ID 价格 [数量] [匿名]\n示例：/钓鱼上架 R2N9C 1000、/钓鱼上架 D1 1万 10、/钓鱼上架 F3 五十 5 匿名\n💡 挂单有效期为5天，过期将自动下架返还\n💡 匿名参数必须在最后\n💡 支持中文数字，如：一千、1万、五十等"
         )
         return
     token = args[1].strip().upper()
@@ -780,14 +780,14 @@ async def buy_item(plugin: "FishingPlugin", event: AstrMessageEvent):
     args = event.message_str.split(" ")
     if len(args) < 2:
         yield event.plain_result(
-            "❌ 请指定要购买的商品ID，例如：/购买 MC 或 /购买 R1A2B\n💡 使用「市场」命令查看商品列表"
+            "❌ 请指定要购买的商品ID，例如：/钓鱼购买 MC 或 /钓鱼购买 R1A2B\n💡 使用「钓鱼市场」命令查看商品列表"
         )
         return
 
     try:
         market_id = _parse_market_code(args[1], plugin.market_service)
     except ValueError as e:
-        yield event.plain_result(f"❌ {e}\n💡 使用「市场」命令查看商品列表")
+        yield event.plain_result(f"❌ {e}\n💡 使用「钓鱼市场」命令查看商品列表")
         return
 
     result = plugin.market_service.buy_market_item(user_id, market_id)
@@ -841,7 +841,7 @@ async def my_listings(plugin: "FishingPlugin", event: AstrMessageEvent):
                     f"📅 上架时间: {listing.listed_at.strftime('%Y-%m-%d %H:%M')}\n\n"
                 )
 
-            message += "💡 使用「下架 ID」命令下架指定商品"
+            message += "💡 使用「钓鱼下架 ID」命令下架指定商品"
 
             yield event.plain_result(message)
     else:
@@ -854,7 +854,7 @@ async def delist_item(plugin: "FishingPlugin", event: AstrMessageEvent):
     args = event.message_str.split(" ")
     if len(args) < 2:
         yield event.plain_result(
-            "❌ 请指定要下架的商品 ID或ID，例如：/下架 MC 或 /下架 R2N9C\n💡 使用「我的上架」命令查看您的商品列表"
+            "❌ 请指定要下架的商品 ID或ID，例如：/钓鱼下架 MC 或 /钓鱼下架 R2N9C\n💡 使用「钓鱼我的上架」命令查看您的商品列表"
         )
         return
     code = args[1]
@@ -865,7 +865,7 @@ async def delist_item(plugin: "FishingPlugin", event: AstrMessageEvent):
         try:
             market_id = _parse_market_code(code, plugin.market_service)
         except ValueError as e:
-            yield event.plain_result(f"❌ {e}\n💡 使用「我的上架」命令查看您的商品列表")
+            yield event.plain_result(f"❌ {e}\n💡 使用「钓鱼我的上架」命令查看您的商品列表")
             return
     result = plugin.market_service.delist_item(user_id, market_id)
     if result:

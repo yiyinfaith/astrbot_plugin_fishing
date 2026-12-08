@@ -36,6 +36,51 @@ REMOVED_COMMANDS = [
     "出售稀有度", "出售所有鱼竿", "出售所有饰品",
 ]
 
+# 1.0.4 起全部指令统一加「钓鱼」前缀：旧名 -> 新名
+RENAMED_COMMANDS = {
+    "自动钓鱼": "钓鱼自动",
+    "鱼塘": "钓鱼鱼塘",
+    "偷看鱼塘": "钓鱼偷看鱼塘",
+    "升级鱼塘": "钓鱼升级鱼塘",
+    "水族箱": "钓鱼水族箱",
+    "放入水族箱": "钓鱼放入水族箱",
+    "移出水族箱": "钓鱼移出水族箱",
+    "升级水族箱": "钓鱼升级水族箱",
+    "精炼": "钓鱼精炼",
+    "出售": "钓鱼出售",
+    "开启全部钱袋": "钓鱼开启全部钱袋",
+    "锁定装备": "钓鱼锁定装备",
+    "解锁装备": "钓鱼解锁装备",
+    "使用": "钓鱼使用",
+    "金币": "钓鱼金币",
+    "转账": "钓鱼转账",
+    "更新昵称": "钓鱼改昵称",
+    "鱼类图鉴": "钓鱼图鉴",
+    "卖出所有鱼": "钓鱼卖出所有鱼",
+    "卖出所有家产": "钓鱼卖出所有家产",
+    "卖出稀有度鱼": "钓鱼卖出稀有度鱼",
+    "卖出所有鱼竿": "钓鱼卖出所有鱼竿",
+    "卖出所有饰品": "钓鱼卖出所有饰品",
+    "商店": "钓鱼商店",
+    "商店购买": "钓鱼商店购买",
+    "市场": "钓鱼市场",
+    "上架": "钓鱼上架",
+    "购买": "钓鱼购买",
+    "我的上架": "钓鱼我的上架",
+    "下架": "钓鱼下架",
+    "抽卡": "钓鱼抽卡",
+    "十连": "钓鱼十连",
+    "查看卡池": "钓鱼卡池",
+    "排行榜": "钓鱼排行榜",
+    "偷鱼": "钓鱼偷鱼",
+    "电鱼": "钓鱼电鱼",
+    "驱灵": "钓鱼驱灵",
+}
+# 去掉的通用别名
+OLD_ALIASES = [
+    "我的状态", "查看鱼塘", "偷看", "鱼塘升级", "移入水族箱", "移回鱼塘", "水族箱升级", "强化", "卖出", "打开全部钱袋", "打开所有钱袋", "上锁", "开锁", "装备", "钱包", "余额", "赠送", "修改昵称", "改昵称", "昵称", "区域", "图鉴", "购买商店商品", "购买商店", "上架列表", "我的商品", "我的挂单", "抽奖", "卡池", "phb",
+]
+
 
 def run(coro):
     return asyncio.run(coro)
@@ -55,10 +100,18 @@ class CommandSurfaceTests(unittest.TestCase):
             self.assertNotIn(command, names | aliases, command)
         self.assertNotIn("filter.regex", MAIN_SOURCE)
         # 保留的核心玩法仍在
-        for command in ("钓鱼", "鱼塘", "商店", "商店购买", "市场", "上架", "购买", "下架", "出售", "抽卡", "偷鱼", "排行榜", "转账",
-                        "锁定装备", "解锁装备", "钓鱼状态", "钓鱼注册", "钓鱼签到", "钓鱼背包",
-                        "卖出所有鱼", "卖出所有家产", "卖出稀有度鱼", "卖出所有鱼竿", "卖出所有饰品"):
+        for command in ("钓鱼", "钓鱼注册", "钓鱼签到", "钓鱼状态", "钓鱼背包", *RENAMED_COMMANDS.values()):
             self.assertIn(command, names)
+
+    def test_every_command_and_alias_has_fishing_prefix(self):
+        names = re.findall(r'filter\.command\("([^"]+)"', MAIN_SOURCE)
+        aliases = [a for group in re.findall(r"alias=\{([^}]*)\}", MAIN_SOURCE) for a in re.findall(r'"([^"]+)"', group)]
+        self.assertEqual(len(names), len(set(names)))
+        for command in names + aliases:
+            self.assertTrue(command.startswith("钓鱼"), command)
+        self.assertEqual(aliases, ["钓鱼菜单"])
+        for old in list(RENAMED_COMMANDS) + OLD_ALIASES:
+            self.assertNotIn(old, names + aliases, old)
 
     def test_removed_modules_are_gone(self):
         for path in (
@@ -311,7 +364,7 @@ class DatabaseSchemaTests(unittest.TestCase):
     def test_schema_scripts(self):
         # 1.0.0 起只有新结构的脚本，没有兼容旧版的迁移
         scripts = sorted(p.name for p in (PLUGIN_DIR / "core" / "database" / "migrations").glob("[0-9][0-9][0-9]_*.py"))
-        self.assertEqual(scripts, ["001_initial_schema.py", "002_rule_adjustments.py", "003_economy_tuning.py", "004_usable_luck_potion.py"])
+        self.assertEqual(scripts, ["001_initial_schema.py", "002_rule_adjustments.py", "003_economy_tuning.py", "004_usable_luck_potion.py", "005_permanent_lures_and_notices.py"])
 
     def test_fresh_database_has_no_legacy_tables_or_columns(self):
         self.migration.run_migrations(str(self.db), self.migrations_dir)
@@ -330,7 +383,7 @@ class DatabaseSchemaTests(unittest.TestCase):
         for name in columns:
             self.assertFalse(re.search(r"wipe_bomb|wof_|wheel_of_fate|sicbo|exchange", name), name)
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM fishing_zones").fetchone()[0], 3)
-        self.assertEqual(conn.execute("SELECT version FROM schema_version").fetchone()[0], 4)
+        self.assertEqual(conn.execute("SELECT version FROM schema_version").fetchone()[0], 5)
         zone_columns = {r[1] for r in conn.execute("PRAGMA table_info(fishing_zones)")}
         self.assertFalse({"daily_rare_fish_quota", "rare_fish_caught_today"} & zone_columns)
         self.assertIn("required_rod_rarity", zone_columns)

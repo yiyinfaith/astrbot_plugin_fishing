@@ -287,6 +287,133 @@ class GameRuleTests(unittest.TestCase):
         self.assertEqual((user.total_fishing_count, user.total_weight_caught), (3, 300))
         self.assertEqual((stat.total_caught, stat.total_weight, stat.max_weight, stat.min_weight), (3, 300, 100, 100))
 
+    # 无消耗的拟饵挂上后一直生效，不扣数量
+    def test_permanent_lure_is_not_consumed(self):
+        uid = self.new_user(coins=1000)
+        self.give_and_equip_rod(uid, "竹制鱼竿")
+        lure = next(b for b in self.templates.get_all_baits() if b.name == "亮片拟饵")
+        self.assertFalse(lure.is_consumable)
+        self.assertEqual(lure.cost, 2000)
+        self.inventory.update_bait_quantity(uid, lure.bait_id, 1)
+        # 没挂鱼饵时自动选中拟饵，同样不扣
+        self.assertIn("fishing_cost", self.plugin.fishing_service.go_fish(uid))
+        self.assertTrue(self.plugin.inventory_service.use_bait(uid, lure.bait_id)["success"])
+        for _ in range(5):
+            self.assertIn("fishing_cost", self.plugin.fishing_service.go_fish(uid))
+        self.assertEqual(self.inventory.get_user_bait_inventory(uid)[lure.bait_id], 1)
+        self.assertEqual(self.plugin.user_repo.get_by_id(uid).current_bait_id, lure.bait_id)
+
+    # 鱼塘满了先放生价值最低的鱼，包括刚钓到的
+    def test_full_pond_releases_cheapest_fish_first(self):
+        from importlib import import_module
+
+        get_now = import_module(f"{PLUGIN_DIR.name}.core.utils").get_now
+        uid = self.new_user(coins=100)
+        fishes = sorted(self.templates.get_all_fish(), key=lambda f: f.base_value)
+        cheap, mid, dear = fishes[0], fishes[len(fishes) // 2], fishes[-1]
+        self.assertLess(cheap.base_value, mid.base_value)
+        self.assertLess(mid.base_value, dear.base_value)
+        self.inventory.add_fish_to_inventory(uid, dear.fish_id, 2, 0)
+        self.inventory.add_fish_to_inventory(uid, cheap.fish_id, 1, 0)
+
+        def settle(fish):
+            return self.inventory.settle_fishing_catch(
+                user_id=uid, fish_id=fish.fish_id, total_catches=1, quality_level=0, weight=10,
+                earned_value=0, fishing_cost=0, fish_pond_capacity=3, timestamp=get_now(),
+            )
+
+        def pond():
+            return {(f.fish_id, f.quality_level): f.quantity for f in self.inventory.get_fish_inventory(uid)}
+
+        released = settle(mid)["released"]
+        self.assertEqual([(r["fish_id"], r["quantity"]) for r in released], [(cheap.fish_id, 1)])
+        self.assertEqual(pond(), {(dear.fish_id, 0): 2, (mid.fish_id, 0): 1})
+        # 刚钓到的最便宜，就放生刚钓到的
+        released = settle(cheap)["released"]
+        self.assertEqual([(r["fish_id"], r["quantity"]) for r in released], [(cheap.fish_id, 1)])
+        self.assertEqual(pond(), {(dear.fish_id, 0): 2, (mid.fish_id, 0): 1})
+
+    # 自动钓鱼遇到需要玩家处理的情况会推送提醒；鱼塘满了只提醒一次
+    def test_auto_fishing_pushes_notices_to_player(self):
+        fs = self.plugin.fishing_service
+        sent = []
+        old_notifier = fs._notifier
+        fs.register_notifier(lambda user_id, message: sent.append((user_id, message)))
+        try:
+            broke = self.new_user(coins=0)
+            self.plugin.user_repo.set_auto_fishing_enabled(broke, True)
+            fs._process_auto_fishing_user(broke)
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0][0], broke)
+            self.assertIn("自动钓鱼已关闭", sent[0][1])
+            self.assertFalse(self.plugin.user_repo.get_by_id(broke).auto_fishing_enabled)
+
+            sent.clear()
+            uid = self.new_user(coins=100000)
+            user = self.plugin.user_repo.get_by_id(uid)
+            user.fish_pond_capacity = 1
+            self.plugin.user_repo.update(user)
+            dear = max(self.templates.get_all_fish(), key=lambda f: f.base_value)
+            self.inventory.add_fish_to_inventory(uid, dear.fish_id, 1, 0)
+            self.plugin.user_repo.set_auto_fishing_enabled(uid, True)
+            with patch.object(fs, "get_cooldown_seconds", return_value=0), \
+                    patch(f"{PLUGIN_DIR.name}.core.services.fishing_service.random.random", return_value=0.0):
+                for _ in range(3):
+                    fs._process_auto_fishing_user(uid)
+            pond_notices = [m for _, m in sent if "鱼塘满了" in m]
+            self.assertEqual(len(pond_notices), 1, sent)
+            self.assertEqual(self.inventory.get_fish_inventory(uid)[0].fish_id, dear.fish_id)
+        finally:
+            fs.register_notifier(old_notifier)
+
+    # 开启自动钓鱼时记下会话，提醒发回这个会话，群里会 @ 玩家
+    def test_auto_fishing_notice_goes_to_session_where_it_was_enabled(self):
+        uid = self.new_user(coins=100)
+        origin = "qq:GroupMessage:123"
+
+        class Event:
+            message_str = "自动钓鱼"
+            unified_msg_origin = origin
+
+            def get_sender_id(self):
+                return uid
+
+            def plain_result(self, text):
+                return text
+
+        reply = run(self._collect(self.plugin.fishing_handlers.auto_fish(Event())))[0]
+        self.assertIn("在这里提醒你", reply)
+        self.assertEqual(self.plugin.user_repo.get_notify_origin(uid), origin)
+
+        async def push_from_worker_thread():
+            self.plugin._loop = asyncio.get_running_loop()
+            await asyncio.to_thread(self.plugin._push_to_player, uid, "鱼竿坏了")
+            for _ in range(50):
+                await asyncio.sleep(0.01)
+                if getattr(self.plugin.context, "sent_messages", None):
+                    break
+
+        run(push_from_worker_thread())
+        self.assertEqual(self.plugin.context.sent_messages[-1], (origin, [("at", uid), ("text", " 鱼竿坏了")]))
+
+    # 过期的效果记录（如每天一条的区域通行证）会被清理
+    def test_expired_buffs_are_cleaned_up(self):
+        from datetime import timedelta
+        from importlib import import_module
+
+        UserBuff = import_module(f"{PLUGIN_DIR.name}.core.domain.models").UserBuff
+        get_now = import_module(f"{PLUGIN_DIR.name}.core.utils").get_now
+        uid = self.new_user()
+        now = get_now().replace(tzinfo=None)
+        for buff_type, expires in (("ZONE_PASS:3", now - timedelta(days=2)), ("ZONE_PASS:3", now + timedelta(hours=1))):
+            self.plugin.buff_repo.add(UserBuff(id=None, user_id=uid, buff_type=buff_type, payload=None,
+                                               started_at=now - timedelta(days=3), expires_at=expires))
+        self.plugin.fishing_service.cleanup_expired_buffs(force=True)
+        with self.plugin.database.get_connection() as conn:
+            rows = conn.execute("SELECT expires_at FROM user_buffs WHERE user_id = ?", (uid,)).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertIsNotNone(self.plugin.buff_repo.get_active_by_user_and_type(uid, "ZONE_PASS:3"))
+
     def test_electric_fishing_preserves_high_quality_and_total_fish_count(self):
         victim = self.new_user(coins=100)
         thief = self.new_user(coins=100)
@@ -506,7 +633,7 @@ class GameRuleTests(unittest.TestCase):
 
         self.assertIn("签到成功", run(say("sign_in", "钓鱼签到"))[0])
         self.assertIn("已经签到过了", run(say("sign_in", "钓鱼签到"))[0])
-        self.assertIn("数字太大", run(say("view_gacha_pool", "查看卡池 99999999999999999999"))[0])
+        self.assertIn("数字太大", run(say("view_gacha_pool", "钓鱼卡池 99999999999999999999"))[0])
 
     def test_state_and_forwarded_backpack_render_their_information(self):
         from importlib import import_module
@@ -679,7 +806,7 @@ class GameRuleTests(unittest.TestCase):
         text = run(self._collect(handlers.refine_help(self.plugin, Event())))[0]
         for wrong in ("/精炼鱼竿", "/精炼饰品", "出售所有会"):
             self.assertNotIn(wrong, text)
-        self.assertIn("/精炼 R", text)
+        self.assertIn("/钓鱼精炼 R", text)
 
     # 审计：图鉴页码超出范围时显示最近的一页
     def test_pokedex_page_is_clamped(self):
@@ -687,7 +814,8 @@ class GameRuleTests(unittest.TestCase):
         from unittest.mock import AsyncMock, patch
 
         uid = self.new_user(coins=1000)
-        self.plugin.fishing_service.go_fish(uid)
+        with patch(f"{PLUGIN_DIR.name}.core.services.fishing_service.random.random", return_value=0.0):
+            self.assertTrue(self.plugin.fishing_service.go_fish(uid)["success"])
         pages = []
 
         class Event:
@@ -706,7 +834,7 @@ class GameRuleTests(unittest.TestCase):
         module = import_module(f"{PLUGIN_DIR.name}.handlers.fishing_handlers")
         draw = AsyncMock(side_effect=lambda *a, **k: pages.append(k["page"]))
         with patch.object(module, "draw_pokedex", draw):
-            for text in ("鱼类图鉴 0", "鱼类图鉴 99999999999999999999", "鱼类图鉴"):
+            for text in ("钓鱼图鉴 0", "钓鱼图鉴 99999999999999999999", "钓鱼图鉴"):
                 run(self._collect(self.plugin.fishing_handlers.fish_pokedex(Event(text))))
         self.assertEqual(pages, [1, 1, 1])
 
@@ -750,11 +878,15 @@ class UpgradeMigrationTests(unittest.TestCase):
             INSERT INTO items (item_id, name, rarity, effect_description) VALUES (5, '{PASS_NAME}', 5, '进入特定钓鱼区域时自动消耗。');
             INSERT INTO items (item_id, name, rarity, is_consumable, effect_type) VALUES (2, '幸运药水', 3, 0, 'RARE_FISH_BOOST');
             INSERT INTO baits (bait_id, name, rarity) VALUES (1, '普通蚯蚓', 1);
+            INSERT INTO baits (bait_id, name, rarity, cost, is_consumable) VALUES (5, '亮片拟饵', 2, 50, 0), (12, '大师拟饵', 4, 3000, 0);
             INSERT INTO accessories (accessory_id, name, rarity) VALUES (4, '海洋之心', 5);
             INSERT INTO gacha_pools (gacha_pool_id, name, cost_coins) VALUES (1, '稀有鱼竿池', 5000), (2, '珍贵饰品池', 10000), (3, '每日补给池', 0);
             INSERT INTO gacha_pool_items (gacha_pool_id, item_type, item_id, quantity, weight) VALUES
                 (1, 'coins', 0, 10000, 57), (2, 'coins', 0, 15000, 80);
             INSERT INTO shops (shop_id, name) VALUES (1, '海鸥港杂货铺'), (2, '七海珍宝阁');
+            INSERT INTO shop_items (item_id, shop_id, name) VALUES (90, 1, '亮片拟饵'), (91, 1, '大师拟饵');
+            INSERT INTO shop_item_costs (item_id, cost_type, cost_amount) VALUES (90, 'coins', 50), (91, 'coins', 3000);
+            INSERT INTO shop_item_rewards (item_id, reward_type, reward_item_id) VALUES (90, 'bait', 5), (91, 'bait', 12);
         """)
         conn.commit()
         conn.close()
@@ -762,8 +894,13 @@ class UpgradeMigrationTests(unittest.TestCase):
         self.migration.run_migrations(str(self.db), str(self.migrations_dir))
         conn = sqlite3.connect(self.db)
         q = lambda sql, *a: conn.execute(sql, a).fetchall()
-        self.assertEqual(q("SELECT version FROM schema_version")[0][0], 4)
+        self.assertEqual(q("SELECT version FROM schema_version")[0][0], 5)
         self.assertEqual(q("SELECT is_consumable FROM items WHERE name = '幸运药水'")[0][0], 1)
+        # 无消耗拟饵涨价，管理员改过价格的不动
+        self.assertEqual(dict(q("SELECT name, cost FROM baits WHERE is_consumable = 0")), {"亮片拟饵": 2000, "大师拟饵": 3000})
+        self.assertEqual(dict(q("SELECT item_id, cost_amount FROM shop_item_costs WHERE item_id IN (90, 91)")), {90: 2000, 91: 3000})
+        self.assertEqual(q("SELECT description FROM fishing_zones WHERE id = 1")[0][0], "以1～2星鱼为主，偶尔能钓到3星鱼，4星鱼概率很低。")
+        self.assertEqual(q("SELECT COUNT(*) FROM user_notify_targets")[0][0], 0)
         self.assertEqual(dict(q("SELECT name, durability FROM rods")), {"新手木竿": None, "海神之赐": 3000, "自定义竿": None})
         self.assertEqual(sorted(q("SELECT rod_id, current_durability FROM user_rods WHERE user_id = 'u'")), [(1, None), (5, None)])
         self.assertEqual(q("SELECT quantity FROM gacha_pool_items WHERE gacha_pool_id = 1")[0][0], 2000)
@@ -787,6 +924,86 @@ class UpgradeMigrationTests(unittest.TestCase):
         self.assertEqual(q("SELECT equipped_rod_instance_id FROM users WHERE user_id = 'v'")[0][0], given[0][0])
         self.assertEqual(q("SELECT COUNT(*) FROM db_meta WHERE key = 'daily_reset_at'")[0][0], 0)
         conn.close()
+
+    def test_database_from_1_0_0_is_upgraded_with_backup(self):
+        old = Path(self.tmp.name) / "m100"
+        old.mkdir()
+        shutil.copy(PLUGIN_DIR / "tests" / "fixtures" / "schema_1_0_0.py", old / "001_initial_schema.py")
+        for name in ("002_rule_adjustments.py", "003_economy_tuning.py"):
+            shutil.copy(self.migrations_dir / name, old)
+        self.migration.run_migrations(str(self.db), str(old))
+
+        conn = sqlite3.connect(self.db)
+        self.assertEqual(conn.execute("SELECT value FROM db_meta WHERE key = 'schema'").fetchone()[0], "fishing-1.0")
+        conn.executescript("""
+            INSERT INTO users (user_id, nickname, coins, premium_currency, current_title_id) VALUES ('u', '老玩家', 12345, 99, 1);
+            INSERT INTO titles (title_id, name, description) VALUES (1, '钓鱼佬', '');
+            INSERT INTO user_titles (user_id, title_id) VALUES ('u', 1);
+            INSERT INTO fish (fish_id, name, rarity, base_value, min_weight, max_weight) VALUES (1, '小鱼', 1, 10, 1, 2);
+            INSERT INTO user_fish_inventory (user_id, fish_id, quality_level, quantity) VALUES ('u', 1, 1, 7);
+            INSERT INTO fishing_records (user_id, fish_id, weight, value) VALUES ('u', 1, 1, 10);
+            INSERT INTO gacha_pools (gacha_pool_id, name, cost_coins, cost_premium_currency) VALUES
+                (3, '每日补给池', 0, 0), (4, '钻石池', 0, 5), (5, '混合池', 100, 5);
+            INSERT INTO gacha_pool_items (gacha_pool_id, item_type, item_id, quantity, weight) VALUES
+                (3, 'coins', 0, 10, 1), (4, 'coins', 0, 10, 1), (5, 'coins', 0, 10, 1), (5, 'premium_currency', 0, 3, 1);
+            INSERT INTO gacha_records (user_id, gacha_pool_id, item_type, item_id, item_name, timestamp) VALUES
+                ('u', 3, 'coins', 0, '金币', '2026-11-16 09:00:00'), ('u', 3, 'coins', 0, '金币', '2026-11-17 21:00:00'),
+                ('u', 5, 'coins', 0, '金币', '2026-11-17 21:00:00');
+            INSERT INTO shops (shop_id, name) VALUES (9, '测试店');
+            INSERT INTO shop_items (item_id, shop_id, name, is_active) VALUES (80, 9, '钻石礼包', 1), (81, 9, '金币礼包', 1);
+            INSERT INTO shop_item_costs (item_id, cost_type, cost_amount) VALUES (80, 'premium', 10), (81, 'coins', 10);
+        """)
+        conn.commit()
+        conn.close()
+
+        self.migration.run_migrations(str(self.db), str(self.migrations_dir))
+        backups = list(Path(self.tmp.name).glob("fish.db.bak-1.0.0-*"))
+        self.assertEqual(len(backups), 1)
+        conn = sqlite3.connect(self.db)
+        q = lambda sql, *a: conn.execute(sql, a).fetchall()
+        self.assertEqual(q("SELECT value FROM db_meta WHERE key = 'schema'")[0][0], "fishing-1.0.1")
+        self.assertEqual(q("SELECT version FROM schema_version")[0][0], 5)
+        tables = {r[0] for r in q("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        self.assertFalse(tables & {"titles", "user_titles", "user_achievement_progress", "fishing_records", "gacha_records"})
+        self.assertFalse({"premium_currency", "current_title_id"} & {r[1] for r in q("PRAGMA table_info(users)")})
+        self.assertNotIn("cost_premium_currency", {r[1] for r in q("PRAGMA table_info(gacha_pools)")})
+        self.assertNotIn("cost_premium", {r[1] for r in q("PRAGMA table_info(aquarium_upgrades)")})
+        # 玩家数据保留
+        self.assertEqual(q("SELECT nickname, coins FROM users"), [("老玩家", 12345)])
+        self.assertEqual(q("SELECT quality_level, quantity FROM user_fish_inventory"), [(1, 7)])
+        # 每日补给只留最近一次领取日期
+        self.assertEqual(q("SELECT user_id, gacha_pool_id, claim_date FROM daily_supply_claims"), [("u", 3, "2026-11-17")])
+        # 只收高级货币的卡池删除，其他卡池去掉高级货币奖励
+        self.assertEqual([r[0] for r in q("SELECT gacha_pool_id FROM gacha_pools ORDER BY gacha_pool_id")], [3, 5])
+        self.assertEqual(q("SELECT COUNT(*) FROM gacha_pool_items WHERE item_type = 'premium_currency'")[0][0], 0)
+        self.assertEqual(dict(q("SELECT item_id, is_active FROM shop_items WHERE shop_id = 9")), {80: 0, 81: 1})
+        self.assertEqual(q("SELECT COUNT(*) FROM shop_item_costs WHERE cost_type = 'premium'")[0][0], 0)
+        conn.close()
+
+        # 再次启动不会重复升级或备份
+        self.migration.run_migrations(str(self.db), str(self.migrations_dir))
+        self.assertEqual(len(list(Path(self.tmp.name).glob("fish.db.bak-*"))), 1)
+
+        # 升级后的库能被插件正常加载使用
+        data_root = Path(self.tmp.name) / "root"
+        plugin_db = data_root / "plugin_data" / PLUGIN_DIR.name / "fish.db"
+        plugin_db.parent.mkdir(parents=True)
+        with sqlite3.connect(self.db) as src, sqlite3.connect(plugin_db) as dst:
+            src.backup(dst)
+        dst.close()
+        src.close()
+        import importlib
+        main_module = importlib.import_module(f"{PLUGIN_DIR.name}.main")
+        with patch.object(main_module.StarTools, "_root", data_root):
+            plugin, _ = astrbot_stub.load_plugin(data_root, {})
+        try:
+            self.assertEqual(plugin.user_repo.get_by_id("u").coins, 12345)
+            result = plugin.user_service.daily_sign_in("u")
+            self.assertTrue(result["success"], result)
+            pond = plugin.inventory_service.get_user_fish_pond("u")
+            self.assertTrue(pond["success"], pond)
+        finally:
+            asyncio.run(plugin.terminate())
 
 
 if __name__ == "__main__":

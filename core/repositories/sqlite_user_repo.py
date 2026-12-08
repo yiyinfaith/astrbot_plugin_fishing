@@ -255,6 +255,26 @@ class SqliteUserRepository(AbstractUserRepository):
             updated = cursor.rowcount == 1
             return updated
 
+    def set_notify_origin(self, user_id: str, origin: str) -> None:
+        """记录给玩家推送自动钓鱼消息的会话（开启自动钓鱼时所在的群或私聊）。"""
+        with self._connection_manager.get_connection() as conn:
+            conn.cursor().execute(
+                """
+                INSERT INTO user_notify_targets (user_id, unified_msg_origin, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    unified_msg_origin = excluded.unified_msg_origin, updated_at = excluded.updated_at
+                """,
+                (user_id, origin),
+            )
+
+    def get_notify_origin(self, user_id: str) -> Optional[str]:
+        with self._connection_manager.get_connection() as conn:
+            row = conn.cursor().execute(
+                "SELECT unified_msg_origin FROM user_notify_targets WHERE user_id = ?", (user_id,)
+            ).fetchone()
+            return row[0] if row else None
+
     def deduct_coins_up_to(self, user_id: str, amount: int) -> tuple[int, int]:
         """在一个事务内最多扣除指定金币，返回实际扣除额和余额。"""
         amount = max(int(amount), 0)
@@ -361,6 +381,7 @@ class SqliteUserRepository(AbstractUserRepository):
                         )
                     """, (user_id, kind))
                 cursor.execute("DELETE FROM market WHERE user_id = ?", (user_id,))
+                cursor.execute("DELETE FROM user_notify_targets WHERE user_id = ?", (user_id,))
                 cursor.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
                 return cursor.rowcount > 0
         except sqlite3.Error:

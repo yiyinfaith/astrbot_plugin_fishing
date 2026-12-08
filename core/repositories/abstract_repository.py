@@ -41,6 +41,10 @@ class AbstractUserRepository(ABC):
     @abstractmethod
     def set_fishing_zone(self, user_id: str, zone_id: int) -> bool: pass
     @abstractmethod
+    def set_notify_origin(self, user_id: str, origin: str) -> None: pass
+    @abstractmethod
+    def get_notify_origin(self, user_id: str) -> Optional[str]: pass
+    @abstractmethod
     def deduct_coins_up_to(self, user_id: str, amount: int) -> tuple[int, int]: pass
     # 获取所有用户ID
     @abstractmethod
@@ -243,7 +247,7 @@ class AbstractInventoryRepository(ABC):
     ) -> Dict[str, int]: pass
     # 原子提交一次成功钓鱼涉及的库存、统计、装备、配额和日志
     @abstractmethod
-    def settle_fishing_catch(self, **settlement: Any) -> bool: pass
+    def settle_fishing_catch(self, **settlement: Any) -> Optional[Dict[str, Any]]: pass
     # 获取用户的鱼饵库存
     @abstractmethod
     def get_user_bait_inventory(self, user_id: str) -> Dict[int, int]: pass

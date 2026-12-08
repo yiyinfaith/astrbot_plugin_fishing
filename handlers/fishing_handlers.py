@@ -60,7 +60,12 @@ class FishingHandlers:
         """自动钓鱼"""
         user_id = self.plugin._get_effective_user_id(event)
         result = self.fishing_service.toggle_auto_fishing(user_id)
-        yield event.plain_result(result["message"])
+        message = result["message"]
+        if result.get("enabled"):
+            # 之后换区、鱼竿损坏、金币不足等情况推送到开启自动钓鱼的这个会话
+            self.plugin.user_repo.set_notify_origin(user_id, event.unified_msg_origin)
+            message += "\n换区、鱼竿损坏、鱼塘满了或金币不足时会在这里提醒你。"
+        yield event.plain_result(message)
 
     async def fishing_area(self, event: AstrMessageEvent):
         """查看当前钓鱼区域"""

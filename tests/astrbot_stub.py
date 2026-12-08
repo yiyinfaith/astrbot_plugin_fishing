@@ -67,7 +67,15 @@ def install(data_root: Path) -> None:
             return factory
 
     class MessageChain:
+        def __init__(self):
+            self.chain = []
+
         def message(self, text):
+            self.chain.append(("text", text))
+            return self
+
+        def at(self, name, qq):
+            self.chain.append(("at", str(qq)))
             return self
 
         def file_image(self, path):
@@ -85,6 +93,11 @@ def install(data_root: Path) -> None:
 
         def register_web_api(self, route, handler, methods, desc):
             self.registered_web_apis.append((route, handler, methods, desc))
+
+        async def send_message(self, session, message_chain):
+            self.sent_messages = getattr(self, "sent_messages", [])
+            self.sent_messages.append((session, message_chain.chain))
+            return True
 
     class Star:
         def __init__(self, context):

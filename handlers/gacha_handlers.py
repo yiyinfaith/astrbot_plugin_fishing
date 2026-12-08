@@ -57,11 +57,11 @@ async def gacha(self: "FishingPlugin", event: AstrMessageEvent):
             cost_text = f"💰 金币 {pool['cost_coins']} / 次"
             message += f"ID: {pool['gacha_pool_id']} - {pool['name']} - {pool['description']}\n {cost_text}\n\n"
         # 添加卡池详细信息
-        message += "【📋 卡池详情】使用「查看卡池 ID」命令查看详细物品概率\n"
-        message += "【🎲 抽卡命令】使用「抽卡 ID」命令选择抽卡池进行单次抽卡\n"
-        message += "【🎯 十连命令】使用「十连 ID [次数]」命令进行十连抽卡\n"
-        message += "   - 单次十连：/十连 1\n"
-        message += "   - 多次十连：/十连 1 5 (进行5次十连，合并统计)"
+        message += "【📋 卡池详情】使用「钓鱼卡池 ID」命令查看详细物品概率\n"
+        message += "【🎲 抽卡命令】使用「钓鱼抽卡 ID」命令选择抽卡池进行单次抽卡\n"
+        message += "【🎯 十连命令】使用「钓鱼十连 ID [次数]」命令进行十连抽卡\n"
+        message += "   - 单次十连：/钓鱼十连 1\n"
+        message += "   - 多次十连：/钓鱼十连 1 5 (进行5次十连，合并统计)"
         yield event.plain_result(message)
         return
     pool_id = args[1]
@@ -92,7 +92,7 @@ async def ten_gacha(self: "FishingPlugin", event: AstrMessageEvent):
     user_id = self._get_effective_user_id(event)
     args = event.message_str.split()
     if len(args) < 2:
-        yield event.plain_result("❌ 请指定要进行十连抽卡的抽奖池 ID，例如：/十连 1")
+        yield event.plain_result("❌ 请指定要进行十连抽卡的抽奖池 ID，例如：/钓鱼十连 1")
         return
     
     # 检查是否有次数参数
@@ -171,7 +171,7 @@ async def view_gacha_pool(self: "FishingPlugin", event: AstrMessageEvent):
     """查看当前卡池"""
     args = event.message_str.split()
     if len(args) < 2:
-        yield event.plain_result("❌ 请指定要查看的卡池 ID，例如：/查看卡池 1")
+        yield event.plain_result("❌ 请指定要查看的卡池 ID，例如：/钓鱼卡池 1")
         return
     pool_id = args[1]
     if not pool_id.isdecimal():

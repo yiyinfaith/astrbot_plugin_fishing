@@ -1,7 +1,8 @@
+import asyncio
 import os
 
 from astrbot.api import logger, AstrBotConfig
-from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.star import Context, Star, StarTools
 
 # ==========================================================
@@ -245,7 +246,35 @@ class FishingPlugin(Star):
             api for api in context.registered_web_apis if not api[0].startswith(route_prefix)
         ]
         self.admin_api.register(self.context, PLUGIN_NAME)
+        # 自动钓鱼在后台线程运行，需要提醒玩家时切回事件循环主动发消息
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._loop = None
+        self.fishing_service.register_notifier(self._push_to_player)
+        self.fishing_service.cleanup_expired_buffs(force=True)
         self.fishing_service.start_auto_fishing_task()
+
+    def _push_to_player(self, user_id: str, message: str) -> None:
+        """在后台线程中调用：把消息推送到玩家开启自动钓鱼时所在的会话。"""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        origin = self.user_repo.get_notify_origin(user_id)
+        if not origin:
+            return
+        asyncio.run_coroutine_threadsafe(self._send_to_player(origin, user_id, message), loop)
+
+    async def _send_to_player(self, origin: str, user_id: str, message: str) -> None:
+        chain = MessageChain()
+        if ":GroupMessage:" in origin:
+            chain.at(user_id, user_id)
+            message = " " + message
+        chain.message(message)
+        try:
+            await self.context.send_message(origin, chain)
+        except Exception as e:
+            logger.warning(f"[钓鱼] 推送消息给 {user_id} 失败: {e}")
 
     async def _guard(self, event: AstrMessageEvent, results):
         """执行一条指令；出错时记录完整日志，并给玩家一个明确的回复，而不是没有反应。"""
@@ -264,6 +293,7 @@ class FishingPlugin(Star):
 
     async def initialize(self):
         """可选择实现异步的插件初始化方法，当实例化该插件类之后会自动调用该方法。"""
+        self._loop = asyncio.get_running_loop()
         logger.info("""
     _____ _     _     _
     |  ___(_)___| |__ (_)_ __   __ _
@@ -292,13 +322,13 @@ class FishingPlugin(Star):
         async for r in self._guard(event, common_handlers.sign_in(self, event)):
             yield r
 
-    @filter.command("自动钓鱼")
+    @filter.command("钓鱼自动")
     async def auto_fish(self, event: AstrMessageEvent):
         """开启或关闭自动钓鱼，自动钓鱼的出竿频率低于手动"""
         async for r in self._guard(event, self.fishing_handlers.auto_fish(event)):
             yield r
 
-    @filter.command("钓鱼状态", alias={"我的状态"})
+    @filter.command("钓鱼状态")
     async def state(self, event: AstrMessageEvent):
         """查看当前装备、钓鱼区域、鱼塘容量及扩容价格"""
         async for r in self._guard(event, common_handlers.state(self, event)):
@@ -318,112 +348,112 @@ class FishingPlugin(Star):
         async for r in self._guard(event, inventory_handlers.user_backpack(self, event)):
             yield r
 
-    @filter.command("鱼塘")
+    @filter.command("钓鱼鱼塘")
     async def pond(self, event: AstrMessageEvent):
         """查看你的鱼塘，查看所有已钓到的鱼"""
         async for r in self._guard(event, inventory_handlers.pond(self, event)):
             yield r
 
-    @filter.command("偷看鱼塘", alias={"查看鱼塘", "偷看"})
+    @filter.command("钓鱼偷看鱼塘")
     async def peek_pond(self, event: AstrMessageEvent):
-        """偷看别人的鱼塘，查看其他玩家的鱼。用法：偷看鱼塘 @用户"""
+        """偷看别人的鱼塘，查看其他玩家的鱼。用法：钓鱼偷看鱼塘 @用户"""
         async for r in self._guard(event, inventory_handlers.peek_pond(self, event)):
             yield r
 
-    @filter.command("升级鱼塘", alias={"鱼塘升级"})
+    @filter.command("钓鱼升级鱼塘")
     async def upgrade_pond(self, event: AstrMessageEvent):
         """升级鱼塘容量，可以存放更多的鱼"""
         async for r in self._guard(event, inventory_handlers.upgrade_pond(self, event)):
             yield r
 
     # 水族箱相关命令
-    @filter.command("水族箱")
+    @filter.command("钓鱼水族箱")
     async def aquarium(self, event: AstrMessageEvent):
         """查看你的水族箱，欣赏展示的珍贵鱼类"""
         async for r in self._guard(event, aquarium_handlers.aquarium(self, event)):
             yield r
 
-    @filter.command("放入水族箱", alias={"移入水族箱"})
+    @filter.command("钓鱼放入水族箱")
     async def add_to_aquarium(self, event: AstrMessageEvent):
-        """将鱼从鱼塘放入水族箱展示。用法：放入水族箱 鱼的编号"""
+        """将鱼从鱼塘放入水族箱展示。用法：钓鱼放入水族箱 鱼的编号"""
         async for r in self._guard(event, aquarium_handlers.add_to_aquarium(self, event)):
             yield r
 
-    @filter.command("移出水族箱", alias={"移回鱼塘"})
+    @filter.command("钓鱼移出水族箱")
     async def remove_from_aquarium(self, event: AstrMessageEvent):
-        """将鱼从水族箱移回鱼塘。用法：移出水族箱 鱼的编号"""
+        """将鱼从水族箱移回鱼塘。用法：钓鱼移出水族箱 鱼的编号"""
         async for r in self._guard(event, aquarium_handlers.remove_from_aquarium(self, event)):
             yield r
 
-    @filter.command("升级水族箱", alias={"水族箱升级"})
+    @filter.command("钓鱼升级水族箱")
     async def upgrade_aquarium(self, event: AstrMessageEvent):
         """升级水族箱容量，可以展示更多珍贵鱼类"""
         async for r in self._guard(event, aquarium_handlers.upgrade_aquarium(self, event)):
             yield r
 
-    @filter.command("精炼", alias={"强化"})
+    @filter.command("钓鱼精炼")
     async def refine_equipment(self, event: AstrMessageEvent):
-        """精炼装备提升属性。用法：精炼 装备编号"""
+        """精炼装备提升属性。用法：钓鱼精炼 装备编号"""
         async for r in self._guard(event, inventory_handlers.refine_equipment(self, event)):
             yield r
 
-    @filter.command("出售", alias={"卖出"})
+    @filter.command("钓鱼出售")
     async def sell_equipment(self, event: AstrMessageEvent):
-        """出售装备换取金币。用法：出售 装备编号"""
+        """出售装备换取金币。用法：钓鱼出售 装备编号"""
         async for r in self._guard(event, inventory_handlers.sell_equipment(self, event)):
             yield r
 
-    @filter.command("开启全部钱袋", alias={"打开全部钱袋", "打开所有钱袋"})
+    @filter.command("钓鱼开启全部钱袋")
     async def open_all_money_bags(self, event: AstrMessageEvent):
         """一次性打开所有钱袋，获得金币"""
         async for r in self._guard(event, inventory_handlers.open_all_money_bags(self, event)):
             yield r
 
-    @filter.command("锁定装备", alias={"上锁"})
+    @filter.command("钓鱼锁定装备")
     async def lock_equipment(self, event: AstrMessageEvent):
-        """锁定装备防止误操作。用法：锁定装备 装备编号"""
+        """锁定装备防止误操作。用法：钓鱼锁定装备 装备编号"""
         async for r in self._guard(event, inventory_handlers.lock_equipment(self, event)):
             yield r
 
-    @filter.command("解锁装备", alias={"开锁"})
+    @filter.command("钓鱼解锁装备")
     async def unlock_equipment(self, event: AstrMessageEvent):
-        """解锁已锁定的装备。用法：解锁装备 装备编号"""
+        """解锁已锁定的装备。用法：钓鱼解锁装备 装备编号"""
         async for r in self._guard(event, inventory_handlers.unlock_equipment(self, event)):
             yield r
 
-    @filter.command("使用", alias={"装备"})
+    @filter.command("钓鱼使用")
     async def use_equipment(self, event: AstrMessageEvent):
-        """使用或装备物品。用法：使用 物品编号"""
+        """使用或装备物品。用法：钓鱼使用 物品编号"""
         async for r in self._guard(event, inventory_handlers.use_equipment(self, event)):
             yield r
 
-    @filter.command("金币", alias={"钱包", "余额"})
+    @filter.command("钓鱼金币")
     async def coins(self, event: AstrMessageEvent):
         """查看你当前拥有的金币数量"""
         async for r in self._guard(event, inventory_handlers.coins(self, event)):
             yield r
 
-    @filter.command("转账", alias={"赠送"})
+    @filter.command("钓鱼转账")
     async def transfer_coins(self, event: AstrMessageEvent):
-        """转账金币给其他玩家。用法：转账 @用户 金额"""
+        """转账金币给其他玩家。用法：钓鱼转账 @用户 金额"""
         async for r in self._guard(event, common_handlers.transfer_coins(self, event)):
             yield r
 
-    @filter.command("更新昵称", alias={"修改昵称", "改昵称", "昵称"})
+    @filter.command("钓鱼改昵称")
     async def update_nickname(self, event: AstrMessageEvent):
-        """更新你的游戏昵称。用法：更新昵称 新昵称"""
+        """更新你的游戏昵称。用法：钓鱼改昵称 新昵称"""
         async for r in self._guard(event, common_handlers.update_nickname(self, event)):
             yield r
 
     # =========== 钓鱼与图鉴 ==========
 
-    @filter.command("钓鱼区域", alias={"区域"})
+    @filter.command("钓鱼区域")
     async def fishing_area(self, event: AstrMessageEvent):
         """查看所有钓鱼区域和切换钓鱼区域。用法：钓鱼区域 [区域编号]"""
         async for r in self._guard(event, self.fishing_handlers.fishing_area(event)):
             yield r
 
-    @filter.command("鱼类图鉴", alias={"图鉴"})
+    @filter.command("钓鱼图鉴")
     async def fish_pokedex(self, event: AstrMessageEvent):
         """查看鱼类图鉴，了解所有可钓到的鱼"""
         async for r in self._guard(event, self.fishing_handlers.fish_pokedex(event)):
@@ -431,93 +461,93 @@ class FishingPlugin(Star):
 
     # =========== 市场与商店 ==========
 
-    @filter.command("卖出所有鱼")
+    @filter.command("钓鱼卖出所有鱼")
     async def sell_all(self, event: AstrMessageEvent):
         """卖出鱼塘中所有的鱼，换取金币"""
         async for r in self._guard(event, market_handlers.sell_all(self, event)):
             yield r
 
-    @filter.command("卖出所有家产")
+    @filter.command("钓鱼卖出所有家产")
     async def sell_everything(self, event: AstrMessageEvent):
         """卖掉所有可以出售的物品，包括鱼、装备等"""
         async for r in self._guard(event, market_handlers.sell_everything(self, event)):
             yield r
 
-    @filter.command("卖出稀有度鱼")
+    @filter.command("钓鱼卖出稀有度鱼")
     async def sell_by_rarity(self, event: AstrMessageEvent):
-        """按稀有度卖鱼。用法：卖出稀有度鱼 星级 [更多星级]"""
+        """按稀有度卖鱼。用法：钓鱼卖出稀有度鱼 星级 [更多星级]"""
         async for r in self._guard(event, market_handlers.sell_by_rarity(self, event)):
             yield r
 
-    @filter.command("卖出所有鱼竿")
+    @filter.command("钓鱼卖出所有鱼竿")
     async def sell_all_rods(self, event: AstrMessageEvent):
         """出售所有未装备且未锁定的鱼竿"""
         async for r in self._guard(event, market_handlers.sell_all_rods(self, event)):
             yield r
 
-    @filter.command("卖出所有饰品")
+    @filter.command("钓鱼卖出所有饰品")
     async def sell_all_accessories(self, event: AstrMessageEvent):
         """出售所有未装备且未锁定的饰品"""
         async for r in self._guard(event, market_handlers.sell_all_accessories(self, event)):
             yield r
 
-    @filter.command("商店")
+    @filter.command("钓鱼商店")
     async def shop(self, event: AstrMessageEvent):
         """查看所有可用的商店"""
         async for r in self._guard(event, market_handlers.shop(self, event)):
             yield r
 
-    @filter.command("商店购买", alias={"购买商店商品", "购买商店"})
+    @filter.command("钓鱼商店购买")
     async def buy_in_shop(self, event: AstrMessageEvent):
-        """从商店购买商品。用法：商店购买 商品编号 [数量]"""
+        """从商店购买商品。用法：钓鱼商店购买 商店编号 商品编号 [数量]"""
         async for r in self._guard(event, market_handlers.buy_in_shop(self, event)):
             yield r
 
-    @filter.command("市场")
+    @filter.command("钓鱼市场")
     async def market(self, event: AstrMessageEvent):
         """查看玩家市场中的所有上架商品"""
         async for r in self._guard(event, market_handlers.market(self, event)):
             yield r
 
-    @filter.command("上架")
+    @filter.command("钓鱼上架")
     async def list_any(self, event: AstrMessageEvent):
-        """将物品上架到市场出售。用法：上架 物品编号 价格"""
+        """将物品上架到市场出售。用法：钓鱼上架 物品编号 价格"""
         async for r in self._guard(event, market_handlers.list_any(self, event)):
             yield r
 
-    @filter.command("购买")
+    @filter.command("钓鱼购买")
     async def buy_item(self, event: AstrMessageEvent):
-        """从市场购买玩家上架的商品。用法：购买 订单编号"""
+        """从市场购买玩家上架的商品。用法：钓鱼购买 订单编号"""
         async for r in self._guard(event, market_handlers.buy_item(self, event)):
             yield r
 
-    @filter.command("我的上架", alias={"上架列表", "我的商品", "我的挂单"})
+    @filter.command("钓鱼我的上架")
     async def my_listings(self, event: AstrMessageEvent):
         """查看你在市场上架的所有商品"""
         async for r in self._guard(event, market_handlers.my_listings(self, event)):
             yield r
 
-    @filter.command("下架")
+    @filter.command("钓鱼下架")
     async def delist_item(self, event: AstrMessageEvent):
-        """从市场下架你上架的商品。用法：下架 订单编号"""
+        """从市场下架你上架的商品。用法：钓鱼下架 订单编号"""
         async for r in self._guard(event, market_handlers.delist_item(self, event)):
             yield r
 
     # =========== 抽卡 ==========
 
-    @filter.command("抽卡", alias={"抽奖"})
+    @filter.command("钓鱼抽卡")
     async def gacha(self, event: AstrMessageEvent):
         """进行一次抽卡，有机会获得稀有装备和道具"""
         async for r in self._guard(event, gacha_handlers.gacha(self, event)):
             yield r
 
-    @filter.command("十连")
+    @filter.command("钓鱼十连")
     async def ten_gacha(self, event: AstrMessageEvent):
         """进行十次连续抽卡"""
         async for r in self._guard(event, gacha_handlers.ten_gacha(self, event)):
             yield r
 
-    @filter.command("查看卡池", alias={"卡池"})
+    @filter.command("钓鱼卡池")
     async def view_gacha_pool(self, event: AstrMessageEvent):
         """查看当前卡池中的所有物品及其概率"""
         async for r in self._guard(event, gacha_handlers.view_gacha_pool(self, event)):
@@ -525,27 +555,27 @@ class FishingPlugin(Star):
 
     # =========== 社交 ==========
 
-    @filter.command("排行榜", alias={"phb"})
+    @filter.command("钓鱼排行榜")
     async def ranking(self, event: AstrMessageEvent):
         """查看金币、鱼类等各种排行榜"""
         async for r in self._guard(event, social_handlers.ranking(self, event)):
             yield r
 
-    @filter.command("偷鱼")
+    @filter.command("钓鱼偷鱼")
     async def steal_fish(self, event: AstrMessageEvent):
-        """偷取其他玩家的鱼，但有失败风险。用法：偷鱼 @用户"""
+        """偷取其他玩家的鱼，但有失败风险。用法：钓鱼偷鱼 @用户"""
         async for r in self._guard(event, social_handlers.steal_fish(self, event)):
             yield r
 
-    @filter.command("电鱼")
+    @filter.command("钓鱼电鱼")
     async def electric_fish(self, event: AstrMessageEvent):
-        """对其他玩家使用电鱼，成功可获得金币。用法：电鱼 @用户"""
+        """对其他玩家使用电鱼，成功可获得金币。用法：钓鱼电鱼 @用户"""
         async for r in self._guard(event, social_handlers.electric_fish(self, event)):
             yield r
 
-    @filter.command("驱灵")
+    @filter.command("钓鱼驱灵")
     async def dispel_protection(self, event: AstrMessageEvent):
-        """驱散目标玩家的保护效果。用法：驱灵 @用户"""
+        """驱散目标玩家的保护效果。用法：钓鱼驱灵 @用户"""
         async for r in self._guard(event, social_handlers.dispel_protection(self, event)):
             yield r
 
