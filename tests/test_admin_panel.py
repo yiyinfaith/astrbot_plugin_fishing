@@ -76,6 +76,8 @@ RENAMED_COMMANDS = {
     "电鱼": "钓鱼电鱼",
     "驱灵": "钓鱼驱灵",
 }
+# 用户要求保留的旧名别名（1.0.5）
+KEPT_ALIASES = ["自动钓鱼"]
 # 去掉的通用别名
 OLD_ALIASES = [
     "我的状态", "查看鱼塘", "偷看", "鱼塘升级", "移入水族箱", "移回鱼塘", "水族箱升级", "强化", "卖出", "打开全部钱袋", "打开所有钱袋", "上锁", "开锁", "装备", "钱包", "余额", "赠送", "修改昵称", "改昵称", "昵称", "区域", "图鉴", "购买商店商品", "购买商店", "上架列表", "我的商品", "我的挂单", "抽奖", "卡池", "phb",
@@ -108,10 +110,12 @@ class CommandSurfaceTests(unittest.TestCase):
         aliases = [a for group in re.findall(r"alias=\{([^}]*)\}", MAIN_SOURCE) for a in re.findall(r'"([^"]+)"', group)]
         self.assertEqual(len(names), len(set(names)))
         for command in names + aliases:
-            self.assertTrue(command.startswith("钓鱼"), command)
-        self.assertEqual(aliases, ["钓鱼菜单"])
+            self.assertTrue(command.startswith("钓鱼") or command in KEPT_ALIASES, command)
+        self.assertEqual(sorted(aliases), sorted(["钓鱼菜单", *KEPT_ALIASES]))
         for old in list(RENAMED_COMMANDS) + OLD_ALIASES:
-            self.assertNotIn(old, names + aliases, old)
+            if old not in KEPT_ALIASES:
+                self.assertNotIn(old, names + aliases, old)
+        self.assertIn('@filter.command("钓鱼自动", alias={"自动钓鱼"})', MAIN_SOURCE)
 
     def test_removed_modules_are_gone(self):
         for path in (

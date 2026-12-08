@@ -322,7 +322,7 @@ class FishingPlugin(Star):
         async for r in self._guard(event, common_handlers.sign_in(self, event)):
             yield r
 
-    @filter.command("钓鱼自动")
+    @filter.command("钓鱼自动", alias={"自动钓鱼"})
     async def auto_fish(self, event: AstrMessageEvent):
         """开启或关闭自动钓鱼，自动钓鱼的出竿频率低于手动"""
         async for r in self._guard(event, self.fishing_handlers.auto_fish(event)):
