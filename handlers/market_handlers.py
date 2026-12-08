@@ -1,5 +1,7 @@
 from astrbot.api.event import filter, AstrMessageEvent
 from ..utils import format_rarity_display, parse_target_user_id, parse_amount
+from ..core.utils import get_now
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -389,39 +391,22 @@ async def shop(plugin: "FishingPlugin", event: AstrMessageEvent):
 
         # 添加限时信息
         time_info = []
-        current_time = None
-        from datetime import datetime
+        current_time = get_now()
 
-        try:
-            current_time = datetime.now()
-        except:
-            pass
+        def _as_utc8(value):
+            # 与 ShopService 的购买校验一致：带时区的换算到 UTC+8，不带时区的按 UTC+8 解释
+            if isinstance(value, datetime):
+                value = value.isoformat()
+            return plugin.shop_service._parse_datetime(value)
 
+        start_time = _as_utc8(start_time)
+        end_time = _as_utc8(end_time)
         if start_time:
-            if isinstance(start_time, str):
-                try:
-                    start_time = datetime.fromisoformat(
-                        start_time.replace("Z", "+00:00")
-                    )
-                except:
-                    pass
-            if isinstance(start_time, datetime):
-                if current_time and current_time < start_time:
-                    time_info.append(f"未开始: {start_time.strftime('%m-%d %H:%M')}")
-                else:
-                    time_info.append(f"开始: {start_time.strftime('%m-%d %H:%M')}")
-
+            label = "未开始" if current_time < start_time else "开始"
+            time_info.append(f"{label}: {start_time.strftime('%m-%d %H:%M')}")
         if end_time:
-            if isinstance(end_time, str):
-                try:
-                    end_time = datetime.fromisoformat(end_time.replace("Z", "+00:00"))
-                except:
-                    pass
-            if isinstance(end_time, datetime):
-                if current_time and current_time > end_time:
-                    time_info.append(f"已结束: {end_time.strftime('%m-%d %H:%M')}")
-                else:
-                    time_info.append(f"结束: {end_time.strftime('%m-%d %H:%M')}")
+            label = "已结束" if current_time > end_time else "结束"
+            time_info.append(f"{label}: {end_time.strftime('%m-%d %H:%M')}")
 
         if time_info:
             msg += f"├─ 限时: {' | '.join(time_info)}\n"
@@ -517,7 +502,7 @@ async def buy_in_shop(plugin: "FishingPlugin", event: AstrMessageEvent):
         except Exception as e:
             yield event.plain_result(f"❌ 无法解析数量：{str(e)}。示例：1 或 五 或 一千")
             return
-    result = plugin.shop_service.purchase_item(user_id, int(item_id), qty)
+    result = plugin.shop_service.purchase_in_shop(user_id, int(shop_id), int(item_id), qty)
     if result.get("success"):
         yield event.plain_result(result["message"])
     else:

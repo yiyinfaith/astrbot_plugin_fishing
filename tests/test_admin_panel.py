@@ -269,6 +269,22 @@ class AdminApiTests(unittest.TestCase):
             self.call(self.api.zone_save, body={"id": 42, "name": "x", "rarity_distribution": [1, 1, 0, 0, 0, 0]})
         self.call(self.api.zone_delete, body={"id": 42})
 
+    def test_deleting_a_zone_sends_its_players_back_to_zone_one(self):
+        self.call(self.api.zone_save, body={
+            "is_new": "1", "id": 43, "name": "待删区", "fishing_cost": 5,
+            "rarity_distribution": [0.5, 0.3, 0.15, 0.04, 0.01, 0],
+        })
+        self.plugin.user_repo.set_fishing_zone("1002", 43)
+        self.call(self.api.zone_delete, body={"id": 43})
+        self.assertEqual(self.plugin.user_repo.get_by_id("1002").fishing_zone_id, 1)
+
+        # 早前删区留下的玩家：手动钓鱼时也回到 1 号区域，而不是一直提示区域不存在
+        self.plugin.user_repo.set_fishing_zone("1002", 4321)
+        result = self.plugin.fishing_service.go_fish("1002")
+        self.assertFalse(result["success"])
+        self.assertIn("已回到", result["message"])
+        self.assertEqual(self.plugin.user_repo.get_by_id("1002").fishing_zone_id, 1)
+
     def test_template_validation_and_csv_import(self):
         with self.assertRaises(self.ApiError):
             self.call(self.api.template_save, body={"kind": "fish", "data": {"name": "坏鱼", "min_weight": 10, "max_weight": 1}})

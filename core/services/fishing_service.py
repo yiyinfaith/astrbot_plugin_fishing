@@ -146,7 +146,12 @@ class FishingService:
         # 1. 检查成本（从区域配置中读取）
         zone = self.inventory_repo.get_zone_by_id(user.fishing_zone_id)
         if not zone:
-            return self._zone_requirement_failure(user, "钓鱼区域不存在", auto)
+            if auto or user.fishing_zone_id == 1:
+                return self._zone_requirement_failure(user, "钓鱼区域不存在", auto)
+            # 所在区域已被删除：手动钓鱼也送回 1 号区域，免得一直卡在不存在的区域
+            self.user_repo.set_fishing_zone(user_id, 1)
+            first_zone = self.inventory_repo.get_zone_by_id(1)
+            return {"success": False, "message": f"所在钓鱼区域已不存在，已回到{first_zone.name if first_zone else '1 号区域'}，请重新钓鱼"}
         
         # 检查区域是否激活
         if not zone.is_active:

@@ -804,6 +804,8 @@ class SqliteInventoryRepository(AbstractInventoryRepository):
         with self._connection_manager.get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("DELETE FROM fishing_zones WHERE id = ?", (zone_id,))
+            # 区域没了，原本待在那里的玩家回到 1 号区域
+            cursor.execute("UPDATE users SET fishing_zone_id = 1 WHERE fishing_zone_id = ?", (zone_id,))
 
     def get_specific_fish_ids_for_zone(self, zone_id: int) -> List[int]:
         with self._connection_manager.get_connection() as conn:

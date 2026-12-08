@@ -635,6 +635,61 @@ class GameRuleTests(unittest.TestCase):
         self.assertIn("已经签到过了", run(say("sign_in", "钓鱼签到"))[0])
         self.assertIn("数字太大", run(say("view_gacha_pool", "钓鱼卡池 99999999999999999999"))[0])
 
+    # 审计：商店详情的限时显示按 UTC+8 解释，与购买校验一致
+    def test_shop_detail_shows_time_window_in_utc8(self):
+        uid = self.new_user()
+        shop = self.plugin.shop_repo
+        offer = shop.create_shop_item(1, {
+            "name": "限时显示测试",
+            "start_time": "2020-01-01T00:00:00Z",
+            "end_time": "2099-01-01 08:00:00",
+        })["item_id"]
+        self.addCleanup(shop.delete_shop_item, offer)
+        shop.add_item_cost(offer, {"cost_type": "coins", "cost_amount": 10})
+        shop.add_item_reward(offer, {"reward_type": "bait", "reward_item_id": self.templates.get_all_baits()[0].bait_id, "reward_quantity": 1})
+
+        class Event:
+            message_str = "钓鱼商店 1"
+
+            def get_sender_id(self):
+                return uid
+
+            def plain_result(self, text):
+                return text
+
+        text = "\n".join(run(self._collect(self.plugin.shop(Event()))))
+        self.assertIn("限时显示测试", text)
+        self.assertIn("开始: 01-01 08:00", text)
+        self.assertNotIn("未开始", text)
+        self.assertIn("结束: 01-01 08:00", text)
+        self.assertNotIn("已结束", text)
+
+    # 审计：钓鱼商店购买 要校验商品确实属于所填的商店
+    def test_shop_purchase_checks_the_given_shop_id(self):
+        uid = self.new_user(coins=1000)
+        shop = self.plugin.shop_repo
+        offer = shop.create_shop_item(1, {"name": "商店校验测试"})["item_id"]
+        self.addCleanup(shop.delete_shop_item, offer)
+        shop.add_item_cost(offer, {"cost_type": "coins", "cost_amount": 10})
+        shop.add_item_reward(offer, {"reward_type": "bait", "reward_item_id": self.templates.get_all_baits()[0].bait_id, "reward_quantity": 1})
+
+        class Event:
+            def __init__(self, text):
+                self.message_str = text
+
+            def get_sender_id(self):
+                return uid
+
+            def plain_result(self, text):
+                return text
+
+        other_shop = max(s["shop_id"] for s in shop.get_all_shops()) + 1
+        reply = run(self._collect(self.plugin.buy_in_shop(Event(f"钓鱼商店购买 {other_shop} {offer}"))))[0]
+        self.assertIn("没有此商品", reply)
+        self.assertEqual(self.coins(uid), 1000)
+        reply = run(self._collect(self.plugin.buy_in_shop(Event(f"钓鱼商店购买 1 {offer}"))))[0]
+        self.assertEqual(self.coins(uid), 990, reply)
+
     def test_state_and_forwarded_backpack_render_their_information(self):
         from importlib import import_module
         from unittest.mock import AsyncMock, patch
